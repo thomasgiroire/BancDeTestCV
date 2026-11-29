@@ -34,6 +34,10 @@ class ReaderNotFoundError(RuntimeError):
     """Levée lorsque la fente PC/SC demandée n'est pas détectée sur le poste."""
 
 
+class ReaderStatusError(RuntimeError):
+    """Levée lorsque PC/SC ne permet pas de déterminer la présence de la carte (lecture non fiable)."""
+
+
 def list_all_readers() -> list[Any]:
     """Retourne la liste des objets lecteurs PC/SC connectés."""
     return list(readers())
@@ -70,7 +74,13 @@ class SmartCardReader:
             self._explicit_filter = False
         self._reader: Optional[Any] = None
 
-    def resolve(self) -> Any:
+    def resolve(self, *, allow_positional_fallback: bool = True) -> Any:
+        """Résout la fente PC/SC.
+
+        `allow_positional_fallback=False` désactive le repli par position dans l'énumération
+        (étape 3) : utilisé par `banc-cv sync`, qui écrit un état persistant dans l'UNO et ne doit
+        jamais lire une autre fente que celle demandée.
+        """
         if self._reader is not None:
             return self._reader
         available = list_all_readers()
@@ -85,7 +95,7 @@ class SmartCardReader:
                 pattern = re.compile(rf"(?:\b|_)0*{win_idx}\s*$")
                 match = next((r for r in available if pattern.search(str(r))), None)
             # 3. Repli par position dans l'énumération PC/SC si le nombre de lecteurs couvre la fente
-            if match is None and 1 <= self.slot <= len(available):
+            if match is None and allow_positional_fallback and 1 <= self.slot <= len(available):
                 match = available[self.slot - 1]
 
         if match is None:
@@ -125,6 +135,34 @@ class SmartCardReader:
             return bool(event_state & SCARD_STATE_PRESENT)
         except Exception:
             return self.read_state().readable
+        finally:
+            if hctx is not None:
+                try:
+                    SCardReleaseContext(hctx)
+                except Exception:
+                    pass
+
+    def is_card_present_strict(self) -> bool:
+        """Présence physique via `SCardGetStatusChange`, SANS repli et SANS `SCardConnect`.
+
+        Contrairement à `is_card_present()`, toute impossibilité d'interroger PC/SC (module
+        absent, service arrêté, erreur du pilote) lève `ReaderStatusError` au lieu de répondre
+        « fente vide » : une réponse fausse ne doit jamais servir à réécrire l'état de l'UNO.
+        La fente est résolue sans repli par position (`resolve(allow_positional_fallback=False)`).
+        """
+        reader_name = str(self.resolve(allow_positional_fallback=False))
+        if not _HAS_SCARD:
+            raise ReaderStatusError("Module PC/SC (smartcard.scard) indisponible : présence non vérifiable.")
+        hctx = None
+        try:
+            hres, hctx = SCardEstablishContext(SCARD_SCOPE_USER)
+            if hres != SCARD_S_SUCCESS:
+                raise ReaderStatusError(f"SCardEstablishContext a échoué (code {hres}).")
+            hres, states = SCardGetStatusChange(hctx, 0, [(reader_name, SCARD_STATE_UNAWARE)])
+            if hres != SCARD_S_SUCCESS or not states:
+                raise ReaderStatusError(f"SCardGetStatusChange a échoué pour '{reader_name}' (code {hres}).")
+            _, event_state, _ = states[0]
+            return bool(event_state & SCARD_STATE_PRESENT)
         finally:
             if hctx is not None:
                 try:

@@ -192,6 +192,7 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 > **Mode banc de test (`--no-reader` / `BANC_CV_NO_READER=1`) :**
 > Sur le banc de test, le lecteur PC/SC est utilisé par le logiciel métier testé. Passez **`--no-reader`** (ou définissez `BANC_CV_NO_READER=1`) pour que `banc-cv` pilote **exclusivement le servomoteur** sans jamais interroger PC/SC. L'automate de test vérifie lui-même l'état de la carte via le logiciel métier et peut, si nécessaire, relancer l'action avec `--extra-deg 1` (jusqu'à `3`) pour compenser un léger jeu mécanique.
 > En phase de **calibration / configuration** (`banc-cv calibrate`, `banc-cv endurance`), `banc-cv` conserve son accès PC/SC natif.
+> **Exception — `banc-cv sync` :** cette commande lit la *présence* de la carte par `SCardGetStatusChange` (sans `SCardConnect`, donc sans toucher à la carte ni gêner le logiciel testé) même avec `--machine` / `--no-reader`, pour réaligner l'état théorique de l'UNO sur la réalité. Elle réécrit l'état avec le `SET_STATE` du firmware, sans mouvement du servo. Un firmware ancien sans `SET_STATE` renvoie une erreur matérielle (code `2`) : `banc-cv flash-firmware`.
 
 | Besoin Gherkin | Commande CLI à exécuter | Durée typique |
 | :--- | :--- | :--- |
@@ -203,6 +204,7 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 | Micro-coupure (retrait rapide + réinsertion) | `banc-cv glitch --slot 1 --hold-ms 250 --machine` | `hold_ms + ~0,6 s` en session |
 | Garantir un état avant/après scénario (`After`) | `banc-cv ensure INSERTED --slot 1 --machine` | `< 10 ms` si déjà insérée |
 | Interroger / réinitialiser l'état théorique UNO R3 | `banc-cv state --machine` / `banc-cv reset-state --machine` | `< 10 ms` en session |
+| Resynchroniser l'état théorique sur la présence réelle (PC/SC), sans mouvement | `banc-cv sync --slot 1 --machine` (diagnostic : `--check`) ; en session : `{"cmd":"sync"}` (`"check":true` pour le diagnostic) | `< 50 ms` |
 | Retry d'insertion piloté par l'automate (`+1°`) | `banc-cv insert --slot 2 --machine --extra-deg 1` | `~3,5 s` (`~0,8 s` en session) |
 | Retirer la carte de la fente `1` ou `2` | `banc-cv remove --slot 2 --machine` | `~3,0 s` (`~0,6 s` en session) |
 | Mettre le servo au repos neutre (`90°`) | `banc-cv rest --slot 2 --machine` | `~2,6 s` (`~0,3 s` en session) |

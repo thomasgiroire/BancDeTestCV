@@ -19,7 +19,7 @@ from banc_test.firmware_manager import (
     export_firmware_sketch,
     flash_arduino_firmware,
 )
-from banc_test.hardware.reader import ReaderNotFoundError, list_all_readers, read_pcsc_reader
+from banc_test.hardware.reader import ReaderNotFoundError, SmartCardReader, list_all_readers, read_pcsc_reader
 from banc_test.hardware.servo import ServoDriver, ServoError
 from banc_test.session import run_session
 from banc_test.uninstaller import run_uninstall
@@ -855,6 +855,79 @@ def cmd_uno_state(
         return code
 
 
+def cmd_sync(
+    slot: int,
+    port: Optional[str],
+    as_json: bool = False,
+    check_only: bool = False,
+) -> int:
+    """Aligne l'état théorique de l'UNO R3 sur l'état réel de la fente (présence PC/SC), sans mouvement.
+
+    Contrairement aux autres commandes, `--machine` / `--no-reader` ne coupent pas PC/SC ici : la
+    présence est lue par `SCardGetStatusChange` (sans connexion à la carte), sans gêner le logiciel testé.
+    """
+    try:
+        # Résoudre la fente AVANT d'ouvrir le servo : l'ouverture reset l'UNO (DTR, ~2,2 s), inutile
+        # si la fente est introuvable. Résolution stricte : jamais de repli par position.
+        reader = SmartCardReader(slot=slot)
+        reader.resolve(allow_positional_fallback=False)
+        reader_name = reader.name
+        with BenchController(slot=slot, port=port, reader=reader, use_reader=True) as bench:
+            res = bench.sync_state(check_only=check_only)
+            code = EXIT_OK if res.ok else EXIT_ACTION_FAILED
+            if as_json:
+                _emit_json(
+                    {
+                        "ok": res.ok,
+                        "action": "sync",
+                        "slot": slot,
+                        "port": bench.servo.port,
+                        "reader": reader_name,
+                        "real_state": res.real_state,
+                        "previous_state": res.previous_state,
+                        "theoretical_state": res.theoretical_state,
+                        "in_sync": res.in_sync,
+                        "changed": res.changed,
+                        "check_only": res.check_only,
+                        "duration_ms": res.duration_ms,
+                        "ts_ms": _now_ms(),
+                        "exit_code": code,
+                    }
+                )
+                return code
+
+            if res.in_sync:
+                print(f"{ui.GREEN}Synchronisé{ui.RESET} (slot {slot} : réel={res.real_state}, UNO={res.theoretical_state}).")
+            elif res.changed:
+                print(
+                    f"{ui.GREEN}Resynchronisé{ui.RESET} (slot {slot}) : "
+                    f"UNO {res.previous_state} -> {res.theoretical_state} (réel={res.real_state}, aucun mouvement du servo)."
+                )
+            else:
+                print(
+                    f"{ui.RED}Désynchronisé{ui.RESET} (slot {slot}) : réel={res.real_state}, UNO={res.previous_state}. "
+                    f"Relancer sans --check pour corriger."
+                )
+            return code
+    except Exception as exc:
+        code, err_type = _classify_exception(exc)
+        if as_json:
+            _emit_json(
+                {
+                    "ok": False,
+                    "action": "sync",
+                    "slot": slot,
+                    "error": str(exc),
+                    "error_type": err_type,
+                    "ts_ms": _now_ms(),
+                    "exit_code": code,
+                }
+            )
+        else:
+            print(f"{ui.RED}ERREUR : {exc}{ui.RESET}", file=sys.stderr)
+        return code
+
+
 def cmd_uninstall(
     install_dir: Optional[str],
     calibration_path: Optional[str],
@@ -963,6 +1036,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     banc-cv state --json
     banc-cv reset-state
     banc-cv abort
+    banc-cv sync --slot 1            # aligne l'UNO sur la présence réelle PC/SC (sans mouvement)
+    banc-cv sync --slot 1 --check    # diagnostic seul (exit 1 si désynchronisé)
 
   Endurance, diagnostic, calibration, firmware & désinstallation :
     banc-cv endurance --slot 1 --cycles 50 --settle 0.5 --auto-adjust
@@ -1034,6 +1109,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_ens.add_argument("--no-reader", "--servo-only", dest="no_reader", action="store_true")
     p_ens.add_argument("--force", action="store_true", help="Forcer le mouvement même si l'état théorique correspond déjà")
     p_ens.add_argument("--extra-deg", type=int, default=0, help="Décalage supplémentaire (degrés)")
+
+    p_sync = sub.add_parser(
+        "sync",
+        parents=[common],
+        help="Resynchroniser l'état théorique de l'UNO R3 sur la présence réelle (PC/SC, lu même avec --machine), sans mouvement",
+    )
+    p_sync.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
+    p_sync.add_argument("--port", default=None, help="Port série Arduino")
+    p_sync.add_argument(
+        "--check",
+        action="store_true",
+        help="Diagnostic seul : ne rien écrire, code de sortie 1 et `in_sync:false` (sans champ `error`) si l'UNO est désynchronisé",
+    )
 
     p_sess = sub.add_parser(
         "session",
@@ -1154,6 +1242,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             calibration_path=args.calibration,
             use_reader=bool(args.with_reader and not machine_mode),
         )
+
+    if args.subcommand == "sync":
+        return cmd_sync(args.slot, args.port, as_json=as_json, check_only=bool(args.check))
 
     if args.subcommand in ("state", "reset-state", "abort"):
         return cmd_uno_state(args.subcommand, args.port, as_json=as_json)
