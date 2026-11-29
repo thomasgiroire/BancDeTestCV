@@ -32,6 +32,11 @@ def detect_platform_tag() -> tuple[str, str]:
     return os_tag, arch_tag
 
 
+def alias_archive_name(os_tag: str, arch_tag: str) -> str:
+    """Nom de l'archive alias SANS version (lien stable `releases/latest/download/...`)."""
+    return f"banc-cv-{os_tag}-{arch_tag}.zip"
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -121,6 +126,11 @@ def main() -> int:
     archive_base = dist_dir / bundle_name
     archive_path = shutil.make_archive(str(archive_base), "zip", root_dir=dist_dir, base_dir=bundle_name)
     print(f"==> Archive de release prête : {archive_path}")
+
+    # Copie octet pour octet sans version, pour les liens « dernière version » de la doc.
+    alias_path = dist_dir / alias_archive_name(os_tag, arch_tag)
+    shutil.copyfile(archive_path, alias_path)
+    print(f"==> Alias sans version : {alias_path}")
     return 0
 
 
