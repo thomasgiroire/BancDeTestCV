@@ -1,8 +1,17 @@
+from pathlib import Path
+import re
+
 from setuptools import find_packages, setup
+
+# Source unique de la version : banc_test/__init__.py (fixée aussi par packaging/set_version.py).
+_INIT = Path(__file__).resolve().parent / "banc_test" / "__init__.py"
+_MATCH = re.search(r'^__version__\s*=\s*"([^"]+)"', _INIT.read_text(encoding="utf-8"), re.MULTILINE)
+if _MATCH is None:
+    raise RuntimeError(f"__version__ introuvable dans {_INIT}")
 
 setup(
     name="banc-test-cv",
-    version="0.3.0",
+    version=_MATCH.group(1),
     description="Architecture modulaire de pilotage du banc de test lecteur de carte à puce (SESAM-Vitale / CPS)",
     packages=find_packages(include=["banc_test", "banc_test.*"]),
     python_requires=">=3.9",

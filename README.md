@@ -112,6 +112,18 @@ Pour compiler le binaire autonome (`banc-cv` sur macOS, `banc-cv.exe` sur Window
 
 Un workflow CI GitHub Actions ([`.github/workflows/release-binaries.yml`](.github/workflows/release-binaries.yml)) compile et publie automatiquement les archives **macOS** et **Windows** sur GitHub Releases lors du push d'un tag `v*` (ex. `v0.3.0`).
 
+### Publier une version
+
+La version a une **source unique** : `banc_test/__init__.py` (`setup.py` la lit). Pour publier :
+
+```bash
+python packaging/set_version.py 0.5.0     # incrémente banc_test/__init__.py (X.Y.Z, tag vX.Y.Z accepté)
+git commit -am "chore(release): v0.5.0"   # + PR / merge sur main
+git tag v0.5.0 && git push origin v0.5.0  # déclenche le workflow de release
+```
+
+Le tag poussé **fait foi** : le workflow exécute `packaging/set_version.py` sur le nom du tag avant le build, donc le binaire, `banc-cv --version` et le nom de l'archive portent toujours la version du tag, même si le commit n'a pas été incrémenté. Un tag qui n'est pas de la forme `vX.Y.Z` (pré-release comprise) fait échouer le workflow dès cette étape.
+
 👉 **Documentation complète (installation banc macOS/Windows, contrat JSON CLI & exemples Cucumber TypeScript) :**
 Voir [`docs/Guide_Installation_Et_Integration_Gherkin.md`](docs/Guide_Installation_Et_Integration_Gherkin.md).
 
