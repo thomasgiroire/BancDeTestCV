@@ -36,10 +36,12 @@ Tout le nécessaire pour fabriquer le banc matériel, comprendre son câblage ou
 Les packages autonomes pré-compilés (`banc-cv` pour macOS Apple Silicon et `banc-cv.exe` pour Windows x64, incluant le firmware Arduino et les scripts d'installation) sont publiés sur la page **GitHub Releases** :
 
 👉 **[Télécharger la dernière release sur GitHub (`Releases / latest`)](https://github.com/thomasgiroire/BancDeTestCV/releases/latest)**
-- 🍎 **macOS (Apple Silicon `arm64`) :** [`banc-cv-0.3.0-macos-arm64.zip`](https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip)
-- 🪟 **Windows (`x86_64`) :** [`banc-cv-0.3.0-windows-x86_64.zip`](https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip)
+- 🍎 **macOS (Apple Silicon `arm64`) :** [`banc-cv-macos-arm64.zip`](https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip)
+- 🪟 **Windows (`x86_64`) :** [`banc-cv-windows-x86_64.zip`](https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-windows-x86_64.zip)
 
 > **Mises à jour :** `banc-cv update --check` indique si une version plus récente est disponible, et `banc-cv` affiche au plus une fois par 24 h un rappel discret en terminal interactif (désactivable via `BANC_CV_NO_UPDATE_CHECK=1`, jamais en mode `--machine` / `--json`). Pour mettre à jour, retéléchargez la dernière archive et relancez `install.sh` / `install.ps1` (`calibration.json` est conservé).
+
+> **Lien sans version :** `banc-cv-macos-arm64.zip` et `banc-cv-windows-x86_64.zip` sont des alias stables (copie identique de l'archive versionnée) qui existent à partir de la prochaine release publiée après la 0.4.0. Une version précise se télécharge aussi par `https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc-cv-X.Y.Z-<os>-<arch>.zip`. Le dossier extrait garde le nom versionné (`banc-cv-X.Y.Z-<os>-<arch>/`).
 
 ### Installation en une commande via `curl` (macOS)
 
@@ -47,7 +49,7 @@ Télécharge la dernière archive, l'extrait et installe `banc-cv` dans `/usr/lo
 
 ```bash
 curl -fsSL -o /tmp/banc-cv-macos.zip \
-  https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip \
+  https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip \
   && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg \
   && /tmp/banc-cv-pkg/banc-cv-*/install.sh \
   && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
@@ -55,7 +57,7 @@ curl -fsSL -o /tmp/banc-cv-macos.zip \
 
 *(Pour télécharger uniquement l'archive `.zip` dans le dossier courant :)*
 ```bash
-curl -fLO https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip
+curl -fLO https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip
 ```
 
 ### Installation en une commande via PowerShell (Windows)
@@ -65,14 +67,14 @@ Télécharge la dernière archive, l'extrait et installe `banc-cv.exe` dans `%LO
 ```powershell
 $Zip = "$env:TEMP\banc-cv-windows.zip"
 $Dir = "$env:TEMP\banc-cv-pkg"
-Invoke-WebRequest -Uri "https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip" -OutFile $Zip
+Invoke-WebRequest -Uri "https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-windows-x86_64.zip" -OutFile $Zip
 Expand-Archive -Path $Zip -DestinationPath $Dir -Force
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 & (Get-ChildItem -Path $Dir -Filter "install.ps1" -Recurse | Select-Object -First 1).FullName
 Remove-Item $Zip, $Dir -Recurse -Force
 ```
 
-*(Sous Windows 10/11, `curl.exe` est aussi disponible nativement pour récupérer uniquement le `.zip` : `curl.exe -fLO https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip`)*
+*(Sous Windows 10/11, `curl.exe` est aussi disponible nativement pour récupérer uniquement le `.zip` : `curl.exe -fLO https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-windows-x86_64.zip`)*
 
 ---
 
@@ -107,7 +109,7 @@ Pour compiler le binaire autonome (`banc-cv` sur macOS, `banc-cv.exe` sur Window
 
 ```bash
 .venv/bin/python packaging/build_release.py
-# Génère : dist/banc-cv-0.3.0-<os>-<arch>.zip
+# Génère : dist/banc-cv-<version>-<os>-<arch>.zip (+ l'alias sans version banc-cv-<os>-<arch>.zip)
 ```
 
 Un workflow CI GitHub Actions ([`.github/workflows/release-binaries.yml`](.github/workflows/release-binaries.yml)) compile et publie automatiquement les archives **macOS** et **Windows** sur GitHub Releases lors du push d'un tag `v*` (ex. `v0.3.0`).

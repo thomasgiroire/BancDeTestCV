@@ -89,24 +89,26 @@ banc-cv-0.3.0-<os>-<arch>/
 ## 3. Télécharger, installer et initialiser `banc-cv` sur un banc de test
 
 Les archives autonomes sont publiées sur **[GitHub Releases (`latest`)](https://github.com/thomasgiroire/BancDeTestCV/releases/latest)** :
-- **macOS (`arm64`) :** `https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip`
-- **Windows (`x86_64`) :** `https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip`
+- **macOS (`arm64`) :** `https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip`
+- **Windows (`x86_64`) :** `https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-windows-x86_64.zip`
+
+> **Lien sans version :** `banc-cv-macos-arm64.zip` et `banc-cv-windows-x86_64.zip` sont des alias stables (copie identique de l'archive versionnée) qui existent à partir de la prochaine release publiée après la 0.4.0. Une version précise se télécharge aussi par `https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc-cv-X.Y.Z-<os>-<arch>.zip`. Le dossier extrait garde le nom versionné (`banc-cv-X.Y.Z-<os>-<arch>/`).
 
 ### 3.1 Installation sur un banc **macOS**
 
 - **En une commande via `curl` :**
   ```bash
   curl -fsSL -o /tmp/banc-cv-macos.zip \
-    https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip \
+    https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip \
     && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg \
     && /tmp/banc-cv-pkg/banc-cv-*/install.sh \
     && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
   ```
 - **Ou manuellement depuis l'archive téléchargée :**
-  1. Décompressez `banc-cv-0.3.0-macos-arm64.zip` sur le banc.
+  1. Décompressez `banc-cv-macos-arm64.zip` (ou `banc-cv-X.Y.Z-macos-arm64.zip`) sur le banc.
   2. Lancez le script d'installation (il copie le binaire dans `/usr/local/bin` ou `~/.local/bin` et retire la quarantaine Gatekeeper) :
      ```bash
-     cd banc-cv-0.3.0-macos-arm64
+     cd banc-cv-*-macos-arm64
      ./install.sh
      ```
 3. *(Si l'Arduino du banc est neuf / non flashé)* Installez `arduino-cli` (`brew install arduino-cli`) puis flashez le firmware embarqué :
@@ -120,7 +122,7 @@ Les archives autonomes sont publiées sur **[GitHub Releases (`latest`)](https:/
 1. **Prérequis matériel Windows :**
    - Vérifiez que le lecteur de carte à puce apparaît dans le Gestionnaire de périphériques (*Lecteurs de cartes à puce*). Le script `install.ps1` vérifie que le service Windows **Carte à puce (`SCardSvr`)** est démarré.
    - Si l'Arduino est un clone type Elegoo avec puce USB **CH340**, assurez-vous que le pilote Windows CH340 est installé pour qu'un port `COMx` apparaisse dans *Ports (COM et LPT)*.
-2. Décompressez `banc-cv-0.3.0-windows-x86_64.zip`, ouvrez **PowerShell** dans ce dossier et exécutez :
+2. Décompressez `banc-cv-windows-x86_64.zip` (ou `banc-cv-X.Y.Z-windows-x86_64.zip`), ouvrez **PowerShell** dans ce dossier et exécutez :
    ```powershell
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
    .\install.ps1

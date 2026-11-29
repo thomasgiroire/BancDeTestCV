@@ -119,10 +119,12 @@ Avant tout assemblage mécanique, flashez le firmware (voir [Section 5](#5-flash
 
 Téléchargez la dernière archive pré-compilée sur **[GitHub Releases](https://github.com/thomasgiroire/BancDeTestCV/releases/latest)** (aucun Python requis) :
 
+> **Lien sans version :** `banc-cv-macos-arm64.zip` et `banc-cv-windows-x86_64.zip` sont des alias stables (copie identique de l'archive versionnée) qui existent à partir de la prochaine release publiée après la 0.4.0. Une version précise se télécharge aussi par `https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc-cv-X.Y.Z-<os>-<arch>.zip`. Le dossier extrait garde le nom versionné (`banc-cv-X.Y.Z-<os>-<arch>/`).
+
 - **Sur macOS (Terminal) :**
   ```bash
   curl -fsSL -o /tmp/banc-cv-macos.zip \
-    https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip \
+    https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip \
     && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg \
     && /tmp/banc-cv-pkg/banc-cv-*/install.sh \
     && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
@@ -131,7 +133,7 @@ Téléchargez la dernière archive pré-compilée sur **[GitHub Releases](https:
   ```powershell
   $Zip = "$env:TEMP\banc-cv-windows.zip"
   $Dir = "$env:TEMP\banc-cv-pkg"
-  Invoke-WebRequest -Uri "https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip" -OutFile $Zip
+  Invoke-WebRequest -Uri "https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-windows-x86_64.zip" -OutFile $Zip
   Expand-Archive -Path $Zip -DestinationPath $Dir -Force
   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
   & (Get-ChildItem -Path $Dir -Filter "install.ps1" -Recurse | Select-Object -First 1).FullName

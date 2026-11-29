@@ -25,9 +25,9 @@ chmod +x install.sh
 ./install.sh
 ```
 
-Ou en une ligne depuis GitHub Releases (macOS `arm64`) :
+Ou en une ligne depuis GitHub Releases (macOS `arm64`). Le lien `banc-cv-macos-arm64.zip` est un alias sans version, disponible à partir de la prochaine release publiée après la 0.4.0 ; une version précise se télécharge aussi par `https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc-cv-X.Y.Z-<os>-<arch>.zip` :
 ```bash
-curl -fsSL -o /tmp/banc-cv-macos.zip https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip \
+curl -fsSL -o /tmp/banc-cv-macos.zip https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-macos-arm64.zip \
   && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg \
   && /tmp/banc-cv-pkg/banc-cv-*/install.sh \
   && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg

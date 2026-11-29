@@ -49,4 +49,4 @@ Ne pas publier de tag ni modifier le workflow de release sans demande explicite 
 
 ## 6. À faire (connu)
 
-- Les liens `releases/latest/download/banc-cv-<version>-<os>-<arch>.zip` (README, guides, `packaging/README_PACKAGE.md`) contiennent la version et cassent à chaque release : prévoir une archive alias **sans version** (`banc-cv-<os>-<arch>.zip`) publiée par le workflow, et pointer les docs dessus.
+- **Fait** : liens « dernière version » sans version. `packaging/build_release.py` produit, en plus de `banc-cv-<version>-<os>-<arch>.zip`, une copie octet pour octet `banc-cv-<os>-<arch>.zip` (alias, nom calculé par `alias_archive_name`) ; le workflow la publie avec l'archive versionnée (globs `dist/banc-cv-*.zip` et `artifacts/**/*.zip` inchangés) et les docs pointent sur `releases/latest/download/banc-cv-<os>-<arch>.zip`. La release **v0.4.0 n'a pas d'alias** : ces liens ne fonctionnent qu'à partir de la release suivante (ou après un `gh release upload` manuel des alias sur v0.4.0).
