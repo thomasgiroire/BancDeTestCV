@@ -1,6 +1,33 @@
 # Banc de test lecteur de carte (SESAM-Vitale / CPS)
 
-Automatisation modulaire de l'insertion, du retrait et de l'arrachage physiques de cartes à puce (type **Carte Vitale** / **CPS**) sur un lecteur bi-fente **PC/SC** via **Arduino UNO R3** + micro-servomoteur **Tower Pro SG90**, compatible **macOS** et **Windows** (sans Python requis sur le poste automate).
+Automatisation modulaire de l'insertion, du retrait et de l'arrachage physiques de cartes à puce (type **Carte Vitale** / **CPS**) sur un lecteur bi-fente **PC/SC** via **Arduino UNO R3** + micro-servomoteur **Tower Pro SG90** (montage autonome en **3 fils directs** alimenté par USB, sans breadboard ni alimentation externe), compatible **macOS** et **Windows** (sans Python requis sur le poste automate).
+
+![Schéma industriel — Banc de test lecteur de carte](docs/images/schema_industriel_banc_de_test.jpg)
+
+---
+
+## 📚 Documentation complète & Fabrication DIY ("Refaire le banc chez soi")
+
+Tout le nécessaire pour fabriquer le banc matériel, comprendre son câblage ou l'intégrer dans vos tests automatisés est documenté dans [`docs/`](docs/) :
+
+| Guide | Contenu |
+| :--- | :--- |
+| 🛠️ **[`docs/Guide_Fabrication_DIY.md`](docs/Guide_Fabrication_DIY.md)** | **Construire le banc chez soi de A à Z (~45 min, < 25 €)** : liste de courses (BOM), découpe/calage sur planche bois, astuce de la biellette articulée, câblage 3 fils (`5V`, `GND`, `D9`), flash et 1re calibration. |
+| 📐 **[`docs/Dossier_Complet_Banc_De_Test.md`](docs/Dossier_Complet_Banc_De_Test.md)** | **Dossier d'ingénierie & photos de l'installation finale** : vues de dessus/dessous, schéma de câblage électronique vectoriel, cinématique d'insertion/retrait, chronologie R&D et feuille de route bi-servo (`D10`). |
+| 🤖 **[`docs/Guide_Installation_Et_Integration_Gherkin.md`](docs/Guide_Installation_Et_Integration_Gherkin.md)** | **Guide poste automate & `@cucumber/cucumber` (TypeScript)** : installation binaire sans Python (`macOS` / `Windows`), contrat JSON `--machine`, session persistante NDJSON et exemples de *Step Definitions*. |
+
+<details>
+<summary><b>📸 Aperçu rapide du matériel (vues réelles & schéma électronique)</b></summary>
+
+<br>
+
+| Vue de dessus (installation finale) | Vue de dessous (passage de nappe) |
+| :---: | :---: |
+| ![Vue de dessus](docs/images/vue_de_dessus.jpg) | ![Vue de dessous](docs/images/vue_de_dessous.jpg) |
+
+![Schéma de câblage électronique](docs/images/schema_cablage_electronique.svg)
+
+</details>
 
 ---
 
