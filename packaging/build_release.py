@@ -33,6 +33,14 @@ def detect_platform_tag() -> tuple[str, str]:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     spec_path = REPO_ROOT / "packaging" / "banc-cv.spec"
     dist_dir = REPO_ROOT / "dist"
     build_dir = REPO_ROOT / "build"
