@@ -154,6 +154,18 @@ banc-cv rest --slot 1 --machine
 banc-cv sync --slot 1
 banc-cv sync --slot 1 --check       # diagnostic seul, exit 1 si désynchronisé
 
+# Attendre la présence réelle (sondage PC/SC non intrusif ; ne bouge JAMAIS le servo, n'ouvre pas l'UNO)
+# exit 0 = atteint, 1 = timeout, 2 = PC/SC / lecteur en erreur
+banc-cv wait-presence INSERTED --slot 1 --timeout-s 10 --poll-ms 50 --machine
+
+# Retour d'information ajouté au JSON (champs additifs, ne changent JAMAIS le code de sortie) :
+#   present / present_checked / presence_matches (lecture PC/SC non intrusive APRÈS le mouvement),
+#   started_ts_ms + contact_ts_ms / loss_ts_ms (ESTIMATIONS issues de la calibration).
+# Activé par défaut pour insert / remove / ensure, désactivé pour tear / partial / glitch / rest.
+banc-cv insert --slot 1 --machine --no-check-presence   # ou BANC_CV_CHECK_PRESENCE=0
+banc-cv tear --slot 1 --machine --check-presence --settle 0.5
+banc-cv status --machine                                 # + presence / in_sync par fente calibrée
+
 # Session persistante NDJSON (recommandée pour éviter le reset DTR de 2,2 s)
 banc-cv session --slot 1 --machine
 

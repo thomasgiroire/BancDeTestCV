@@ -208,6 +208,7 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 > **Mode banc de test (`--no-reader` / `BANC_CV_NO_READER=1`) :**
 > Sur le banc de test, le lecteur PC/SC est utilisé par le logiciel métier testé. Passez **`--no-reader`** (ou définissez `BANC_CV_NO_READER=1`) pour que `banc-cv` pilote **exclusivement le servomoteur** sans jamais interroger PC/SC. L'automate de test vérifie lui-même l'état de la carte via le logiciel métier et peut, si nécessaire, relancer l'action avec `--extra-deg 1` (jusqu'à `3`) pour compenser un léger jeu mécanique.
 > En phase de **calibration / configuration** (`banc-cv calibrate`, `banc-cv endurance`), `banc-cv` conserve son accès PC/SC natif.
+> **Exception — présence en `--machine` :** `insert` / `remove` / `ensure` (et `status`, `wait-presence`) lisent la *présence* par `SCardGetStatusChange` (non intrusif) pour renseigner `present`, `presence_matches`, etc. (voir § 4.3 bis) ; cette lecture ne change jamais les codes de sortie. `BANC_CV_CHECK_PRESENCE=0` la coupe.
 > **Exception — `banc-cv sync` :** cette commande lit la *présence* de la carte par `SCardGetStatusChange` (sans `SCardConnect`, donc sans toucher à la carte ni gêner le logiciel testé) même avec `--machine` / `--no-reader`, pour réaligner l'état théorique de l'UNO sur la réalité. Elle réécrit l'état avec le `SET_STATE` du firmware, sans mouvement du servo. Un firmware ancien sans `SET_STATE` renvoie une erreur matérielle (code `2`) : `banc-cv flash-firmware`.
 
 | Besoin Gherkin | Commande CLI à exécuter | Durée typique |
@@ -221,6 +222,8 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 | Garantir un état avant/après scénario (`After`) | `banc-cv ensure INSERTED --slot 1 --machine` | `< 10 ms` si déjà insérée |
 | Interroger / réinitialiser l'état théorique UNO R3 | `banc-cv state --machine` / `banc-cv reset-state --machine` | `< 10 ms` en session |
 | Resynchroniser l'état théorique sur la présence réelle (PC/SC), sans mouvement | `banc-cv sync --slot 1 --machine` (diagnostic : `--check`) ; en session : `{"cmd":"sync"}` (`"check":true` pour le diagnostic) | `< 50 ms` |
+| Attendre la présence réelle (`INSERTED` / `REMOVED`), sans bouger le servo | `banc-cv wait-presence INSERTED --slot 1 --timeout-s 10 --machine` (exit `0` atteint, `1` timeout, `2` PC/SC) ; en session : `{"cmd":"wait_presence","state":"INSERTED","timeout_ms":10000,"poll_ms":50}` (**bloque la boucle de session** pendant l'attente, plafonné à `60 000 ms`) | `≤ timeout` |
+| Arrachage relatif au contact (session uniquement) | `{"cmd":"tear","after_contact_ms":300}` | `~40–60 ms` + délai restant |
 | Retry d'insertion piloté par l'automate (`+1°`) | `banc-cv insert --slot 2 --machine --extra-deg 1` | `~3,5 s` (`~0,8 s` en session) |
 | Savoir si une nouvelle version de `banc-cv` existe (poste de maintenance, jamais en `--machine`) | `banc-cv update --check --json` | `< 2 s` (requête GitHub) |
 | Retirer la carte de la fente `1` ou `2` | `banc-cv remove --slot 2 --machine` | `~3,0 s` (`~0,6 s` en session) |
@@ -295,6 +298,34 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 }
 ```
 
+### 4.3 bis Contrat JSON : champs additifs de retour d'information
+
+Ces champs sont **ajoutés** aux réponses existantes (CLI `--json` / `--machine` et session NDJSON) ; aucun champ existant ne change de nom, de type ni de sens, et **les codes de sortie `0`..`3` sont inchangés**.
+
+**Politique de présence :** la présence ne change **jamais** un code de sortie ni le champ `ok`. Elle est lue par `SCardGetStatusChange` (sans `SCardConnect` : non intrusif, utilisable pendant que le logiciel testé tient le lecteur) **même en `--machine`**, APRÈS le mouvement (jamais avant ni pendant) et après une stabilisation `--settle` (CLI) / `"settle_s"` (session), `0,3 s` par défaut. Toute erreur PC/SC ou lecteur introuvable donne `present: null`, `present_checked: false` et `presence_error` (texte court).
+
+| Champ | Où | Sens |
+| :--- | :--- | :--- |
+| `present` | `insert`, `remove`, `ensure`, `tear`, `partial`, `glitch`, `rest` | `true` / `false` : carte présente après le mouvement ; `null` si non lue |
+| `present_checked` | idem | `true` si la lecture a réussi |
+| `presence_matches` | idem | `true` / `false` si la présence correspond à l'état final attendu (`insert`, `glitch` : présente ; `remove`, `tear`, `partial` : absente ; `ensure` : selon l'état cible ; `rest` : `null`) ; `null` si non lue |
+| `presence_error` | idem, uniquement en cas d'erreur | ex. `ReaderStatusError: ...` |
+| `started_ts_ms` | idem | epoch ms côté hôte **juste avant le mouvement** (après l'ouverture du port série, donc hors reset DTR) |
+| `contact_ts_ms` | `insert`, `ensure INSERTED`, `glitch` | **ESTIMATION** du contact électrique = `started_ts_ms + estimated_cutoff_ms` ; `null` si les `timings` ne sont pas calibrés |
+| `loss_ts_ms` | `remove`, `tear`, `ensure REMOVED`, `glitch` | **ESTIMATION** de la perte de contact = `started_ts_ms + estimated_cutoff_ms` |
+
+Les dates `*_ts_ms` sont des **estimations fondées sur la calibration** (`timings`), pas des mesures. Pour `glitch`, hypothèse : retrait perçu à `remove_fast_ms`, maintien `hold_ms`, puis contact rétabli `insert_ms` plus tard (`contact_ts_ms = started + remove_fast_ms + hold_ms + insert_ms`).
+
+Activation : `insert`, `remove`, `ensure` lisent la présence par défaut ; `tear`, `partial`, `glitch`, `rest` ne la lisent que sur demande (sensibles au timing). `--check-presence` / `--no-check-presence` (CLI), `"check_presence": true|false` (session), `BANC_CV_CHECK_PRESENCE=0` pour couper le défaut (une option explicite prime). Un `tear` différé armé (`--no-wait`) n'est pas lu (le mouvement n'a pas encore eu lieu).
+
+**`banc-cv status --machine`** ajoute, pour chaque fente calibrée, `"presence": {"1": true, "2": null}` (`null` si non lisible, détail dans `presence_errors`) et `"in_sync": {"1": true, ...}` (cohérence avec l'état théorique de l'UNO : présente → `INSERTED` ; absente → `REMOVED` ou `PARTIAL`). `readers` et `reader_checked` sont inchangés.
+
+**Événement `ready` (session)** ajoute `real_presence` (`bool|null`), `in_sync` (`bool|null`) et, si désynchronisé, `sync_hint` ; en cas d'erreur PC/SC : `null` + `presence_error`. Rien n'est jamais corrigé automatiquement (utiliser `sync`).
+
+**`wait-presence`** (`{"ok","action":"wait_presence","slot","state","reached","real_state","waited_ms","timeout_ms","poll_ms","exit_code"}`) : exit `0` atteint, `1` timeout (`ok:false`, sans `error`), `2` PC/SC ou lecteur en erreur (`error`, `error_type`). Le servo n'est ni ouvert ni bougé. En session, `timeout_ms` est plafonné à `60 000` (`timeout_capped: true` si écrêté).
+
+**`tear` avec `after_contact_ms` (session uniquement)** : la session mémorise, par fente, le dernier `contact_ts_ms` d'un `insert` / `glitch` / `ensure INSERTED` (oublié après `remove`, `tear`, `partial`, `reset_state` ou `sync` qui réécrit l'état). Le délai embarqué vaut `max(0, after_contact_ms - (maintenant - contact_ts_ms))`. La réponse ajoute `after_contact_ms`, `delay_ms` (effectivement utilisé) et `contact_ref_ts_ms`. Sans contact connu : `ok:false`, `error_type:"NoContactReference"` (jamais d'arrachage immédiat silencieux). `after_contact_ms` + `delay_ms` ensemble : erreur de validation (`ValueError`). La CLI isolée ne connaît pas le contact : option réservée à la session.
+
 ### 4.4 Variables d'environnement supportées sur le banc
 
 Pratique pour configurer le runner CI / Cucumber du banc sans modifier les arguments CLI :
@@ -307,6 +338,7 @@ Pratique pour configurer le runner CI / Cucumber du banc sans modifier les argum
 | `BANC_CV_READER_PREFIX` | Préfixe commun PC/SC des fentes `(1)` / `(2)` | `SMARTCARD READER ` | `SMARTCARD READER ` |
 | `BANC_CV_READER_SLOT_1` | Surcharger le nom exact PC/SC de la fente 1 | `SMARTCARD READER (1)` | `SMARTCARD READER 0` |
 | `BANC_CV_READER_SLOT_2` | Surcharger le nom exact PC/SC de la fente 2 | `SMARTCARD READER (2)` | `SMARTCARD READER 1` |
+| `BANC_CV_CHECK_PRESENCE` | `0` = ne pas lire la présence PC/SC après `insert` / `remove` / `ensure` (une option `--check-presence` explicite prime) | `0` | `0` |
 | `BANC_CV_NO_UPDATE_CHECK` | `1` = désactiver le rappel passif de nouvelle version (déjà inactif en `--machine` / `--json` / hors terminal) | `1` | `1` |
 
 ---
