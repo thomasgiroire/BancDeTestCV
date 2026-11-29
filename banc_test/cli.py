@@ -11,7 +11,14 @@ import time
 from typing import Any, Optional
 
 from banc_test import __version__
-from banc_test.bench import BenchController
+from banc_test.bench import (
+    DEFAULT_PRESENCE_SETTLE_S,
+    BenchController,
+    feedback_fields,
+    resolve_check_presence,
+    state_is_consistent,
+    wait_for_presence,
+)
 from banc_test.config import CalibrationStore
 from banc_test.firmware_manager import (
     DEFAULT_FQBN,
@@ -173,7 +180,19 @@ def _action_json_payload(
         payload["hold_ms"] = res.hold_ms
     if res.skipped:
         payload["skipped"] = True
+    payload.update(feedback_fields(res))
     return payload
+
+
+def _print_presence_line(res: Any) -> None:
+    """Ligne texte sur la présence réelle (PC/SC non intrusif), si elle a été demandée."""
+    if res.present_checked:
+        txt = "carte PRÉSENTE" if res.present else "fente VIDE"
+        if res.presence_matches is False:
+            txt += f" {ui.YELLOW}(différent de l'attendu){ui.RESET}"
+        print(f"  Présence réelle (PC/SC) : {txt}")
+    elif res.presence_error:
+        print(f"  {ui.DIM}Présence réelle (PC/SC) non lisible : {res.presence_error}{ui.RESET}")
 
 
 def cmd_move(
@@ -185,7 +204,10 @@ def cmd_move(
     as_json: bool = False,
     no_reader: bool = False,
     extra_deg: int = 0,
+    check_presence: Optional[bool] = None,
+    settle_s: float = DEFAULT_PRESENCE_SETTLE_S,
 ) -> int:
+    presence_on = resolve_check_presence(check_presence, action in ("insert", "remove"))
     try:
         if action in ("insert", "remove"):
             cal = CalibrationStore(calibration_path).load_slot(slot)
@@ -201,16 +223,20 @@ def cmd_move(
             resolved_port = bench.servo.port
 
             if action == "insert":
-                res = bench.insert_card(
-                    max_retry_deg=max_retry_deg,
-                    extra_deg=extra_deg,
-                    on_retry=(
-                        None
-                        if as_json
-                        else lambda step, ang: print(
-                            f"  {ui.YELLOW}↻ Non lisible → retry dynamique +{step}° ({ang}°)...{ui.RESET}"
-                        )
+                res = bench.observe(
+                    lambda: bench.insert_card(
+                        max_retry_deg=max_retry_deg,
+                        extra_deg=extra_deg,
+                        on_retry=(
+                            None
+                            if as_json
+                            else lambda step, ang: print(
+                                f"  {ui.YELLOW}↻ Non lisible → retry dynamique +{step}° ({ang}°)...{ui.RESET}"
+                            )
+                        ),
                     ),
+                    check_presence=presence_on,
+                    presence_settle_s=settle_s,
                 )
                 code = EXIT_OK if res.ok else EXIT_ACTION_FAILED
                 if as_json:
@@ -226,6 +252,7 @@ def cmd_move(
                     )
                     return code
 
+                _print_presence_line(res)
                 extra_txt = f" (+{res.extra_deg}°)" if res.extra_deg > 0 else ""
                 if not res.reader_checked:
                     print(
@@ -249,16 +276,20 @@ def cmd_move(
                 return EXIT_ACTION_FAILED
 
             if action == "remove":
-                res = bench.remove_card(
-                    max_retry_deg=max_retry_deg,
-                    extra_deg=extra_deg,
-                    on_retry=(
-                        None
-                        if as_json
-                        else lambda step, ang: print(
-                            f"  {ui.YELLOW}↻ Encore lisible → retry retrait -{step}° ({ang}°)...{ui.RESET}"
-                        )
+                res = bench.observe(
+                    lambda: bench.remove_card(
+                        max_retry_deg=max_retry_deg,
+                        extra_deg=extra_deg,
+                        on_retry=(
+                            None
+                            if as_json
+                            else lambda step, ang: print(
+                                f"  {ui.YELLOW}↻ Encore lisible → retry retrait -{step}° ({ang}°)...{ui.RESET}"
+                            )
+                        ),
                     ),
+                    check_presence=presence_on,
+                    presence_settle_s=settle_s,
                 )
                 code = EXIT_OK if res.ok else EXIT_ACTION_FAILED
                 if as_json:
@@ -274,6 +305,7 @@ def cmd_move(
                     )
                     return code
 
+                _print_presence_line(res)
                 if not res.reader_checked:
                     extra_txt = f" (-{res.extra_deg}°)" if res.extra_deg > 0 else ""
                     print(
@@ -290,7 +322,7 @@ def cmd_move(
                 print(f"Position 'remove' ({res.used_angle}°) -> {reader_name} : {state_txt}")
                 return code
 
-            res = bench.rest()
+            res = bench.observe(bench.rest, check_presence=presence_on, presence_settle_s=settle_s)
             if as_json:
                 _emit_json(
                     _action_json_payload(
@@ -304,6 +336,7 @@ def cmd_move(
                 )
                 return EXIT_OK
 
+            _print_presence_line(res)
             if not res.reader_checked:
                 print(f"Position 'rest' ({res.used_angle}°) -> {ui.CYAN}SERVO UNIQUEMENT{ui.RESET}")
                 return EXIT_OK
@@ -507,6 +540,27 @@ def cmd_status(
     store = CalibrationStore(calibration_path)
     slots = store.load_all()
 
+    # Présence réelle par fente calibrée : `SCardGetStatusChange` seul (non intrusif), lue AUSSI en
+    # --machine / --no-reader ; une erreur donne null, jamais un échec de la commande.
+    presence: dict[str, Optional[bool]] = {}
+    presence_in_sync: dict[str, Optional[bool]] = {}
+    presence_errors: dict[str, str] = {}
+    uno_card = arduino_info.get("theoretical_state") if arduino_info.get("connected") else None
+    for key in slots:
+        try:
+            slot_no = int(str(key).rsplit("_", 1)[-1])
+        except ValueError:
+            continue
+        sk = str(slot_no)
+        try:
+            present = bool(SmartCardReader(slot=slot_no).is_card_present_strict())
+            presence[sk] = present
+            presence_in_sync[sk] = state_is_consistent(present, uno_card) if uno_card is not None else None
+        except Exception as exc:
+            presence[sk] = None
+            presence_in_sync[sk] = None
+            presence_errors[sk] = f"{exc.__class__.__name__}: {exc}"[:160]
+
     if as_json:
         _emit_json(
             {
@@ -519,6 +573,9 @@ def cmd_status(
                 "calibration_exists": store.exists(),
                 "calibration_required": not bool(slots),
                 "calibration": {k: v.to_dict() for k, v in slots.items()},
+                "presence": presence,
+                "in_sync": presence_in_sync,
+                **({"presence_errors": presence_errors} if presence_errors else {}),
             }
         )
         return EXIT_OK
@@ -546,6 +603,17 @@ def cmd_status(
                 else f"{ui.DIM}NON LISIBLE / ABSENTE{ui.RESET}"
             )
             print(f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}{item['name']} :{ui.RESET} {badge}")
+
+    if presence:
+        parts = []
+        for sk, val in presence.items():
+            if val is None:
+                parts.append(f"fente {sk} = non lisible")
+                continue
+            sync_txt = presence_in_sync.get(sk)
+            tail = "" if sync_txt is None else (" (cohérent avec l'UNO)" if sync_txt else " (DÉSYNCHRONISÉ : `banc-cv sync`)")
+            parts.append(f"fente {sk} = {'carte présente' if val else 'fente vide'}{tail}")
+        print(f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}Présence réelle (PC/SC, non intrusif) :{ui.RESET} " + " ; ".join(parts))
 
     if not slots:
         print(f"  {ui.YELLOW}●{ui.RESET} {ui.BOLD}Calibration :{ui.RESET} Aucun fichier ({store.path})")
@@ -695,7 +763,10 @@ def cmd_scenario(
     wait: bool = True,
     target_state: str = "INSERTED",
     force: bool = False,
+    check_presence: Optional[bool] = None,
+    settle_s: float = DEFAULT_PRESENCE_SETTLE_S,
 ) -> int:
+    presence_on = resolve_check_presence(check_presence, action == "ensure")
     try:
         if action in ("tear", "partial", "glitch") or (
             action == "ensure" and target_state.upper() in ("INSERTED", "REMOVED")
@@ -725,15 +796,16 @@ def cmd_scenario(
             resolved_port = bench.servo.port
 
             if action == "tear":
-                res = bench.tear_card(delay_ms=delay_ms, extra_deg=extra_deg, wait=wait)
+                call = lambda: bench.tear_card(delay_ms=delay_ms, extra_deg=extra_deg, wait=wait)  # noqa: E731
             elif action == "partial":
-                res = bench.partial_insert(offset_deg=offset_deg)
+                call = lambda: bench.partial_insert(offset_deg=offset_deg)  # noqa: E731
             elif action == "glitch":
-                res = bench.glitch_card(hold_ms=hold_ms, extra_deg=extra_deg)
+                call = lambda: bench.glitch_card(hold_ms=hold_ms, extra_deg=extra_deg)  # noqa: E731
             elif action == "ensure":
-                res = bench.ensure_state(target_state, force=force, extra_deg=extra_deg)
+                call = lambda: bench.ensure_state(target_state, force=force, extra_deg=extra_deg)  # noqa: E731
             else:
                 raise ValueError(f"Action scénario inconnue : {action}")
+            res = bench.observe(call, check_presence=presence_on, presence_settle_s=settle_s)
 
             code = EXIT_OK if res.ok else EXIT_ACTION_FAILED
             if as_json:
@@ -750,6 +822,7 @@ def cmd_scenario(
                 return code
 
             status_lbl = f"{ui.GREEN}OK{ui.RESET}" if res.ok else f"{ui.RED}KO{ui.RESET}"
+            _print_presence_line(res)
             print(
                 f"Scénario '{action}' (slot {slot}, angle={res.used_angle}°, "
                 f"état={res.theoretical_state}, {res.duration_ms} ms) -> {status_lbl}"
@@ -929,6 +1002,72 @@ def cmd_sync(
         return code
 
 
+def cmd_wait_presence(
+    state: str,
+    slot: int,
+    timeout_s: float,
+    poll_ms: int,
+    as_json: bool = False,
+) -> int:
+    """Attend (sondage PC/SC strict, non intrusif) que la carte soit INSERTED/REMOVED. Ne bouge JAMAIS le servo.
+
+    Codes : 0 atteint, 1 timeout, 2 PC/SC ou lecteur en erreur (contrat 0..3 inchangé). Le servo n'est
+    pas ouvert (pas de reset DTR) ; la fente est résolue sans repli par position.
+    """
+    want = state.upper()
+    try:
+        timeout_ms = int(round(float(timeout_s) * 1000))
+        reader = SmartCardReader(slot=slot)
+        reader.resolve(allow_positional_fallback=False)
+        reader_name = reader.name
+        res = wait_for_presence(reader, want, timeout_ms, poll_ms)
+        code = EXIT_OK if res.reached else EXIT_ACTION_FAILED
+        if as_json:
+            _emit_json(
+                {
+                    "ok": res.reached,
+                    "action": "wait_presence",
+                    "slot": slot,
+                    "reader": reader_name,
+                    "state": res.state,
+                    "reached": res.reached,
+                    "real_state": res.real_state,
+                    "waited_ms": res.waited_ms,
+                    "timeout_ms": res.timeout_ms,
+                    "poll_ms": res.poll_ms,
+                    "ts_ms": _now_ms(),
+                    "exit_code": code,
+                }
+            )
+        elif res.reached:
+            print(f"{ui.GREEN}Atteint{ui.RESET} : {res.state} après {res.waited_ms} ms (slot {slot}).")
+        else:
+            print(
+                f"{ui.RED}Timeout{ui.RESET} : {res.state} non atteint après {res.waited_ms} ms "
+                f"(état réel : {res.real_state})."
+            )
+        return code
+    except Exception as exc:
+        code = EXIT_HARDWARE_ERROR  # PC/SC ou lecteur : toujours 2 pour cette commande
+        if as_json:
+            _emit_json(
+                {
+                    "ok": False,
+                    "action": "wait_presence",
+                    "slot": slot,
+                    "state": want,
+                    "reached": False,
+                    "error": str(exc),
+                    "error_type": exc.__class__.__name__,
+                    "ts_ms": _now_ms(),
+                    "exit_code": code,
+                }
+            )
+        else:
+            print(f"{ui.RED}ERREUR : {exc}{ui.RESET}", file=sys.stderr)
+        return code
+
+
 def cmd_uninstall(
     install_dir: Optional[str],
     calibration_path: Optional[str],
@@ -1070,6 +1209,24 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
         help="Chemin explicite vers calibration.json (ou variable BANC_CV_CALIBRATION)",
     )
 
+    def _add_presence_args(p: argparse.ArgumentParser, default_on: bool) -> None:
+        p.add_argument(
+            "--check-presence",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help=(
+                "Lire la présence réelle (PC/SC non intrusif, APRÈS le mouvement) et l'ajouter au JSON "
+                f"(`present`, `presence_matches`...) ; {'activé' if default_on else 'désactivé'} par défaut, "
+                "BANC_CV_CHECK_PRESENCE=0 coupe le défaut ; ne change jamais le code de sortie"
+            ),
+        )
+        p.add_argument(
+            "--settle",
+            type=float,
+            default=DEFAULT_PRESENCE_SETTLE_S,
+            help=f"Stabilisation (s) avant la lecture de présence (défaut: {DEFAULT_PRESENCE_SETTLE_S})",
+        )
+
     examples_epilog = """Exemples d'utilisation :
   Insertion / retrait / repos :
     banc-cv insert --slot 1
@@ -1092,6 +1249,13 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
     banc-cv abort
     banc-cv sync --slot 1            # aligne l'UNO sur la présence réelle PC/SC (sans mouvement)
     banc-cv sync --slot 1 --check    # diagnostic seul (exit 1 si désynchronisé)
+    banc-cv wait-presence INSERTED --slot 1 --timeout-s 5 --machine   # exit 0 atteint, 1 timeout, 2 PC/SC (servo non touché)
+
+  Retour d'information (champs JSON additifs, ne changent jamais le code de sortie) :
+    banc-cv insert --slot 1 --machine                      # + present / presence_matches / started_ts_ms / contact_ts_ms
+    banc-cv insert --slot 1 --machine --no-check-presence  # sans lecture PC/SC (ou BANC_CV_CHECK_PRESENCE=0)
+    banc-cv tear --slot 1 --machine --check-presence --settle 0.5
+    banc-cv status --machine                               # + presence / in_sync par fente (lecture non intrusive)
 
   Endurance, diagnostic, calibration, firmware & désinstallation :
     banc-cv endurance --slot 1 --cycles 50 --settle 0.5 --auto-adjust
@@ -1139,6 +1303,8 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
             p.add_argument("--max-retry-deg", type=int, default=2, help="Retry dynamique max avec lecteur (défaut: 2°)")
             p.add_argument("--extra-deg", type=int, default=0, help="Décalage de retrait supplémentaire en degrés (mode --no-reader)")
 
+        _add_presence_args(p, act in ("insert", "remove"))
+
     p_tear = sub.add_parser("tear", parents=[common], help="Arrachage rapide de la carte (vitesse max SG90 + délai optionnel)")
     p_tear.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
     p_tear.add_argument("--port", default=None, help="Port série Arduino")
@@ -1147,11 +1313,15 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
     p_tear.add_argument("--extra-deg", type=int, default=0, help="Décalage de retrait supplémentaire (degrés)")
     p_tear.add_argument("--no-wait", action="store_true", help="Armer le délai sans attendre la fin (usage avancé)")
 
+    _add_presence_args(p_tear, False)
+
     p_part = sub.add_parser("partial", parents=[common], help="Insertion partielle juste avant le seuil de contact")
     p_part.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
     p_part.add_argument("--port", default=None, help="Port série Arduino")
     p_part.add_argument("--no-reader", "--servo-only", dest="no_reader", action="store_true")
     p_part.add_argument("--offset-deg", type=int, default=3, help="Décalage avant le seuil d'insertion (défaut: 3°)")
+
+    _add_presence_args(p_part, False)
 
     p_gl = sub.add_parser("glitch", parents=[common], help="Micro-coupure (arrachage rapide + maintien + réinsertion)")
     p_gl.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
@@ -1160,6 +1330,8 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
     p_gl.add_argument("--hold-ms", type=int, default=250, help="Durée de retrait maintenu en ms (défaut: 250)")
     p_gl.add_argument("--extra-deg", type=int, default=0, help="Décalage de retrait supplémentaire (degrés)")
 
+    _add_presence_args(p_gl, False)
+
     p_ens = sub.add_parser("ensure", parents=[common], help="Garantir un état théorique (INSERTED, REMOVED, PARTIAL)")
     p_ens.add_argument("state", choices=["INSERTED", "REMOVED", "PARTIAL", "inserted", "removed", "partial"])
     p_ens.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
@@ -1167,6 +1339,18 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
     p_ens.add_argument("--no-reader", "--servo-only", dest="no_reader", action="store_true")
     p_ens.add_argument("--force", action="store_true", help="Forcer le mouvement même si l'état théorique correspond déjà")
     p_ens.add_argument("--extra-deg", type=int, default=0, help="Décalage supplémentaire (degrés)")
+
+    _add_presence_args(p_ens, True)
+
+    p_wait = sub.add_parser(
+        "wait-presence",
+        parents=[common],
+        help="Attendre que la carte soit INSERTED/REMOVED (PC/SC non intrusif, sans bouger le servo ; exit 0 atteint, 1 timeout, 2 PC/SC)",
+    )
+    p_wait.add_argument("state", choices=["INSERTED", "REMOVED", "inserted", "removed"])
+    p_wait.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
+    p_wait.add_argument("--timeout-s", type=float, default=10.0, help="Délai maximal d'attente en secondes (défaut: 10)")
+    p_wait.add_argument("--poll-ms", type=int, default=50, help="Période de sondage en ms (défaut: 50, min 10)")
 
     p_sync = sub.add_parser(
         "sync",
@@ -1313,6 +1497,11 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
             use_reader=bool(args.with_reader and not machine_mode),
         )
 
+    if args.subcommand == "wait-presence":
+        if args.timeout_s < 0:
+            parser.error("--timeout-s doit être positif")
+        return cmd_wait_presence(args.state, args.slot, args.timeout_s, args.poll_ms, as_json=as_json)
+
     if args.subcommand == "sync":
         return cmd_sync(args.slot, args.port, as_json=as_json, check_only=bool(args.check))
 
@@ -1335,6 +1524,8 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
             wait=not bool(getattr(args, "no_wait", False)),
             target_state=str(getattr(args, "state", "INSERTED")),
             force=bool(getattr(args, "force", False)),
+            check_presence=getattr(args, "check_presence", None),
+            settle_s=float(getattr(args, "settle", DEFAULT_PRESENCE_SETTLE_S)),
         )
 
     if args.subcommand in ("insert", "remove", "rest"):
@@ -1351,6 +1542,8 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
             as_json=as_json,
             no_reader=no_reader,
             extra_deg=extra_deg,
+            check_presence=getattr(args, "check_presence", None),
+            settle_s=float(getattr(args, "settle", DEFAULT_PRESENCE_SETTLE_S)),
         )
     if args.subcommand == "endurance":
         return cmd_endurance(

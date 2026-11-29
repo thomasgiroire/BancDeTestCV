@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import os
 import time
 from typing import Any, Callable, Optional
@@ -39,6 +39,117 @@ class ActionResult:
     delay_ms: int = 0                        # Délai programmé avant arrachage (ms)
     hold_ms: int = 0                         # Durée de retrait maintenu sur glitch (ms)
     skipped: bool = False                    # True si `ensure_state` a constaté que l'état était déjà atteint
+    started_ts_ms: Optional[int] = None      # Epoch ms (hôte) juste avant le mouvement (renseigné par `observe`)
+    contact_ts_ms: Optional[int] = None      # ESTIMATION epoch ms du contact électrique (insert / glitch)
+    loss_ts_ms: Optional[int] = None         # ESTIMATION epoch ms de la perte de contact (remove / tear / glitch)
+    present: Optional[bool] = None           # Présence lue par PC/SC (non intrusif) après le mouvement
+    present_checked: bool = False            # True si la présence a pu être lue
+    presence_matches: Optional[bool] = None  # La présence observée correspond à l'état final attendu
+    presence_error: Optional[str] = None     # Texte court si la lecture de présence a échoué
+
+
+DEFAULT_PRESENCE_SETTLE_S = 0.3
+MAX_WAIT_PRESENCE_MS = 60_000
+_FALSE_WORDS = ("0", "false", "no", "off")
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def resolve_check_presence(explicit: Optional[bool], default: bool) -> bool:
+    """Décide si la présence est lue après un mouvement.
+
+    Priorité : option explicite (`--check-presence` / `"check_presence"`) > `BANC_CV_CHECK_PRESENCE=0`
+    (coupe la lecture par défaut) > défaut de la commande (activé pour insert/remove/ensure).
+    """
+    if explicit is not None:
+        return bool(explicit)
+    if os.environ.get("BANC_CV_CHECK_PRESENCE", "").strip().lower() in _FALSE_WORDS:
+        return False
+    return default
+
+
+def state_is_consistent(present: bool, card: str) -> bool:
+    """Règle de cohérence présence réelle / état théorique de l'UNO (identique à `sync_state`)."""
+    card = str(card).upper()
+    return card == "INSERTED" if present else card in ("REMOVED", "PARTIAL")
+
+
+def expected_presence(res: "ActionResult") -> Optional[bool]:
+    """Présence attendue après l'action (True/False), ou None si non déterminée."""
+    if res.action in ("insert", "glitch"):
+        return True
+    if res.action in ("remove", "tear", "partial"):
+        return False
+    theo = str(res.theoretical_state).upper()  # ensure déjà atteint (skipped), rest
+    if theo == "INSERTED":
+        return True
+    if theo in ("REMOVED", "PARTIAL"):
+        return False
+    return None
+
+
+def feedback_fields(res: "ActionResult") -> dict[str, Any]:
+    """Champs JSON additifs communs à la CLI et à la session (présence + dates estimées)."""
+    out: dict[str, Any] = {
+        "present": res.present,
+        "present_checked": res.present_checked,
+        "presence_matches": res.presence_matches,
+    }
+    if res.presence_error:
+        out["presence_error"] = res.presence_error
+    if res.started_ts_ms is not None:
+        out["started_ts_ms"] = res.started_ts_ms
+    if not res.skipped:
+        if res.action in ("insert", "glitch"):
+            out["contact_ts_ms"] = res.contact_ts_ms
+        if res.action in ("remove", "tear", "glitch"):
+            out["loss_ts_ms"] = res.loss_ts_ms
+    return out
+
+
+@dataclass(frozen=True)
+class WaitResult:
+    """Résultat d'une attente de présence (`wait-presence`)."""
+
+    reached: bool
+    state: str          # état demandé : INSERTED | REMOVED
+    real_state: str     # dernier état observé : INSERTED | REMOVED
+    waited_ms: int
+    timeout_ms: int
+    poll_ms: int
+
+
+def wait_for_presence(
+    reader: Any,
+    target: str,
+    timeout_ms: int,
+    poll_ms: int = 50,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> WaitResult:
+    """Sonde `reader.is_card_present_strict()` jusqu'à `target` (INSERTED/REMOVED) ou timeout.
+
+    Ne touche jamais au servo. Toute erreur PC/SC (`ReaderStatusError`, `ReaderNotFoundError`) se propage.
+    """
+    want = str(target).strip().upper()
+    if want not in ("INSERTED", "REMOVED"):
+        raise ValueError(f"État invalide '{target}'. Attendus : INSERTED, REMOVED.")
+    poll_ms = max(10, int(poll_ms))
+    timeout_ms = max(0, int(timeout_ms))
+    want_present = want == "INSERTED"
+    t0 = clock()
+    while True:
+        present = bool(reader.is_card_present_strict())
+        waited = int(round((clock() - t0) * 1000))
+        real = "INSERTED" if present else "REMOVED"
+        if present == want_present:
+            return WaitResult(True, want, real, waited, timeout_ms, poll_ms)
+        if waited >= timeout_ms:
+            return WaitResult(False, want, real, waited, timeout_ms, poll_ms)
+        sleep(min(poll_ms, max(1, timeout_ms - waited)) / 1000.0)
 
 
 @dataclass(frozen=True)
@@ -494,6 +605,85 @@ class BenchController:
             hold_ms=int(hold_ms),
         )
 
+    def _presence_reader(self) -> Any:
+        return self.reader if self.reader is not None else SmartCardReader(slot=self.slot)
+
+    def observe(
+        self,
+        call: Callable[[], ActionResult],
+        *,
+        check_presence: bool = False,
+        presence_settle_s: float = DEFAULT_PRESENCE_SETTLE_S,
+    ) -> ActionResult:
+        """Exécute `call` (une action du banc) puis y ajoute dates estimées et présence réelle.
+
+        Le servo doit déjà être ouvert. Aucune lecture PC/SC n'a lieu avant ni pendant le mouvement ;
+        la présence est lue APRÈS (après `presence_settle_s`) et une erreur n'altère jamais `ok`.
+        """
+        started = _now_ms()
+        res = call()
+        return self.annotate_result(
+            res, started_ts_ms=started, check_presence=check_presence, presence_settle_s=presence_settle_s
+        )
+
+    def _event_dates(self, res: ActionResult, started: int) -> tuple[Optional[int], Optional[int]]:
+        """ESTIMATIONS (contact_ts_ms, loss_ts_ms) fondées sur la calibration (`timings`), jamais mesurées."""
+        if res.skipped:
+            return None, None
+        est = res.estimated_cutoff_ms
+        if res.action == "insert":
+            return (started + est if est is not None else None), None
+        if res.action in ("remove", "tear"):
+            return None, (started + est if est is not None else None)
+        if res.action == "glitch":
+            # Hypothèse : retrait rapide perçu à `remove_fast_ms`, maintien `hold_ms` une fois en
+            # position, puis contact rétabli `insert_ms` après le début de la réinsertion.
+            try:
+                tm = self.load_calibration().timings
+            except Exception:
+                tm = None
+            if tm is None or tm.remove_fast_ms is None:
+                return None, None
+            loss = started + tm.remove_fast_ms
+            contact = loss + int(res.hold_ms) + tm.insert_ms if tm.insert_ms is not None else None
+            return contact, loss
+        return None, None
+
+    def annotate_result(
+        self,
+        res: ActionResult,
+        *,
+        started_ts_ms: int,
+        check_presence: bool = False,
+        presence_settle_s: float = DEFAULT_PRESENCE_SETTLE_S,
+    ) -> ActionResult:
+        contact, loss = self._event_dates(res, started_ts_ms)
+        present: Optional[bool] = None
+        checked = False
+        err: Optional[str] = None
+        if check_presence and not res.armed:  # arrachage armé : le mouvement n'a pas encore eu lieu
+            try:
+                reader = self._presence_reader()
+                if presence_settle_s > 0 and not res.skipped:
+                    time.sleep(presence_settle_s)
+                present = bool(reader.is_card_present_strict())
+                checked = True
+            except Exception as exc:  # jamais d'impact sur ok / code de sortie
+                present = None
+                err = f"{exc.__class__.__name__}: {exc}"[:160]
+        expected = expected_presence(res)
+        matches = (present == expected) if (checked and expected is not None) else None
+        return replace(
+            res,
+            started_ts_ms=started_ts_ms,
+            contact_ts_ms=contact,
+            loss_ts_ms=loss,
+            present=present,
+            present_checked=checked,
+            presence_matches=matches,
+            presence_error=err,
+        )
+
     def abort(self) -> bool:
         """Annule un arrachage programmé (`tear` différé) en attente sur l'UNO R3."""
         return self.servo.abort()
@@ -542,7 +732,7 @@ class BenchController:
                     "réessayer une fois le mouvement terminé."
                 )
         real = "INSERTED" if present else "REMOVED"
-        consistent = previous == "INSERTED" if present else previous in ("REMOVED", "PARTIAL")
+        consistent = state_is_consistent(present, previous)
 
         current = previous
         changed = False

@@ -4,6 +4,13 @@ Permet à un automate de test (ex. Cucumber/TypeScript) d'ouvrir l'Arduino UNO R
 fois en `BeforeAll`, puis d'enchaîner les commandes (`tear`, `insert`, `remove`, `partial`,
 `glitch`, `state`, `ensure`, `sync`, `abort`, `reset_state`) avec une latence série < 10 ms.
 
+Retour d'information (champs additifs, jamais de changement du contrat) : `present` /
+`present_checked` / `presence_matches` (lecture PC/SC non intrusive APRÈS le mouvement, `check_presence`
+et `settle_s`), `started_ts_ms`, `contact_ts_ms` / `loss_ts_ms` (ESTIMATIONS issues de la calibration).
+`wait_presence` (`{"cmd":"wait_presence","state":"INSERTED","timeout_ms":10000}`) BLOQUE la boucle
+de session pendant l'attente (plafonnée à 60 000 ms) et ne bouge jamais le servo. `tear` accepte
+`after_contact_ms` (délai relatif au dernier contact estimé de la fente, mémorisé par la session).
+
 `sync` (`{"cmd":"sync"}`, option `"check": true` pour un diagnostic sans écriture) aligne l'état
 théorique de l'UNO sur la présence réelle de la carte vue par PC/SC, sans mouvement du servo.
 """
@@ -16,9 +23,23 @@ import time
 from typing import Any, Optional, TextIO
 
 from banc_test import __version__
-from banc_test.bench import ActionResult, BenchController
+from banc_test.bench import (
+    MAX_WAIT_PRESENCE_MS,
+    ActionResult,
+    BenchController,
+    feedback_fields,
+    resolve_check_presence,
+    state_is_consistent,
+    wait_for_presence,
+    DEFAULT_PRESENCE_SETTLE_S,
+)
 from banc_test.config import CalibrationStore
+from banc_test.hardware.reader import SmartCardReader
 from banc_test.hardware.servo import ServoDriver
+
+
+class NoContactReference(RuntimeError):
+    """`tear` avec `after_contact_ms` alors qu'aucun contact (insert/glitch/ensure INSERTED) n'est connu."""
 
 
 def _now_ms() -> int:
@@ -63,9 +84,27 @@ def _result_to_payload(
         payload["hold_ms"] = res.hold_ms
     if res.skipped:
         payload["skipped"] = True
+    payload.update(feedback_fields(res))
     if req_id is not None:
         payload["id"] = req_id
     return payload
+
+
+def _ready_presence(slot: int, theoretical: str) -> dict[str, Any]:
+    """`real_presence` / `in_sync` de l'événement `ready` (lecture stricte non intrusive, jamais d'exception)."""
+    try:
+        present = bool(SmartCardReader(slot=slot).is_card_present_strict())
+    except Exception as exc:
+        return {
+            "real_presence": None,
+            "in_sync": None,
+            "presence_error": f"{exc.__class__.__name__}: {exc}"[:160],
+        }
+    in_sync = state_is_consistent(present, theoretical)
+    out: dict[str, Any] = {"real_presence": present, "in_sync": in_sync}
+    if not in_sync:
+        out["sync_hint"] = 'envoyez {"cmd":"sync"} (ou lancez `banc-cv sync`)'
+    return out
 
 
 def _parse_request(raw_line: str) -> dict[str, Any]:
@@ -98,6 +137,26 @@ def run_session(
     store = CalibrationStore(calibration_path)
     owns_servo = servo is None
     drv = servo or ServoDriver(port=port)
+    contacts: dict[int, int] = {}  # dernier contact estimé (epoch ms) par fente, pour `tear.after_contact_ms`
+
+    def _track_contact(slot: int, res: ActionResult) -> None:
+        """Mémorise/oublie la référence de contact d'une fente selon le résultat de l'action."""
+        if res.skipped:
+            return
+        if res.action in ("insert", "glitch"):
+            if res.ok and res.contact_ts_ms is not None:
+                contacts[slot] = res.contact_ts_ms
+            else:
+                contacts.pop(slot, None)
+        elif res.action in ("remove", "tear", "partial"):
+            contacts.pop(slot, None)
+
+    def _presence_opts(req: dict[str, Any], default: bool) -> dict[str, Any]:
+        explicit = req.get("check_presence")
+        return {
+            "check_presence": resolve_check_presence(None if explicit is None else bool(explicit), default),
+            "presence_settle_s": float(req.get("settle_s", DEFAULT_PRESENCE_SETTLE_S)),
+        }
 
     try:
         drv.open()
@@ -105,6 +164,7 @@ def run_session(
         slots_meta = {k: v.to_dict() for k, v in store.load_all().items()}
         default_cal = slots_meta.get(f"slot_{default_slot}", {})
         cal_ready = store.is_slot_ready(default_slot)
+        ready_presence = _ready_presence(default_slot, str(init_state.get("card", "UNKNOWN")))
         _write_ndjson(
             writer_out,
             {
@@ -120,6 +180,7 @@ def run_session(
                 "calibration_exists": store.exists(),
                 "calibration_required": not cal_ready,
                 "calibration_path": str(store.path),
+                **ready_presence,
                 "ts_ms": _now_ms(),
             },
         )
@@ -190,6 +251,7 @@ def run_session(
 
                 if cmd in ("reset_state", "reset-state"):
                     new_st = bench.reset_theoretical_state()
+                    contacts.pop(slot, None)
                     resp = {
                         "ok": True,
                         "action": "reset_state",
@@ -205,6 +267,8 @@ def run_session(
 
                 if cmd == "sync":
                     sres = bench.sync_state(check_only=bool(req.get("check", False)))
+                    if sres.changed:
+                        contacts.pop(slot, None)
                     resp = {
                         "ok": sres.ok,
                         "action": "sync",
@@ -219,6 +283,37 @@ def run_session(
                         "duration_ms": sres.duration_ms,
                         "ts_ms": _now_ms(),
                     }
+                    if req_id is not None:
+                        resp["id"] = req_id
+                    _write_ndjson(writer_out, resp)
+                    continue
+
+                if cmd in ("wait_presence", "wait-presence"):
+                    want = str(req.get("state", "")).strip().upper()
+                    if want not in ("INSERTED", "REMOVED"):
+                        raise ValueError("wait_presence : `state` doit valoir INSERTED ou REMOVED.")
+                    req_timeout = int(req.get("timeout_ms", 10_000))
+                    if req_timeout < 0:
+                        raise ValueError("wait_presence : `timeout_ms` doit être positif.")
+                    timeout_ms = min(req_timeout, MAX_WAIT_PRESENCE_MS)
+                    wreader = SmartCardReader(slot=slot)
+                    wreader.resolve(allow_positional_fallback=False)  # fente introuvable : erreur claire
+                    wres = wait_for_presence(wreader, want, timeout_ms, int(req.get("poll_ms", 50)))
+                    resp = {
+                        "ok": wres.reached,
+                        "action": "wait_presence",
+                        "slot": slot,
+                        "state": wres.state,
+                        "reached": wres.reached,
+                        "real_state": wres.real_state,
+                        "waited_ms": wres.waited_ms,
+                        "timeout_ms": wres.timeout_ms,
+                        "poll_ms": wres.poll_ms,
+                        "duration_ms": int(round((time.monotonic() - t0) * 1000)),
+                        "ts_ms": _now_ms(),
+                    }
+                    if req_timeout > MAX_WAIT_PRESENCE_MS:
+                        resp["timeout_capped"] = True
                     if req_id is not None:
                         resp["id"] = req_id
                     _write_ndjson(writer_out, resp)
@@ -258,63 +353,115 @@ def run_session(
                     continue
 
                 if cmd == "insert":
-                    res = bench.insert_card(
-                        max_retry_deg=int(req.get("max_retry_deg", 3)),
-                        extra_deg=int(req.get("extra_deg", 0)),
-                        settle=float(req.get("settle", 0.35 if not use_reader else 0.6)),
-                        rest_settle=float(req.get("rest_settle", 0.2 if not use_reader else 0.35)),
-                        return_to_rest=bool(req.get("return_to_rest", True)),
+                    res = bench.observe(
+                        lambda: bench.insert_card(
+                            max_retry_deg=int(req.get("max_retry_deg", 3)),
+                            extra_deg=int(req.get("extra_deg", 0)),
+                            settle=float(req.get("settle", 0.35 if not use_reader else 0.6)),
+                            rest_settle=float(req.get("rest_settle", 0.2 if not use_reader else 0.35)),
+                            return_to_rest=bool(req.get("return_to_rest", True)),
+                        ),
+                        **_presence_opts(req, True),
                     )
+                    _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
                     continue
 
                 if cmd == "remove":
-                    res = bench.remove_card(
-                        max_retry_deg=int(req.get("max_retry_deg", 2)),
-                        extra_deg=int(req.get("extra_deg", 0)),
-                        settle=float(req.get("settle", 0.25 if not use_reader else 0.45)),
+                    res = bench.observe(
+                        lambda: bench.remove_card(
+                            max_retry_deg=int(req.get("max_retry_deg", 2)),
+                            extra_deg=int(req.get("extra_deg", 0)),
+                            settle=float(req.get("settle", 0.25 if not use_reader else 0.45)),
+                        ),
+                        **_presence_opts(req, True),
                     )
+                    _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
                     continue
 
                 if cmd == "tear":
-                    res = bench.tear_card(
-                        delay_ms=int(req.get("delay_ms", 0)),
-                        extra_deg=int(req.get("extra_deg", 0)),
-                        wait=bool(req.get("wait", True)),
-                        settle=float(req.get("settle", 0.0)),
+                    after_contact = req.get("after_contact_ms")
+                    delay = int(req.get("delay_ms", 0))
+                    contact_ref: Optional[int] = None
+                    if after_contact is not None:
+                        if "delay_ms" in req:
+                            raise ValueError("tear : `after_contact_ms` et `delay_ms` sont mutuellement exclusifs.")
+                        after_contact = int(after_contact)
+                        if not 0 <= after_contact <= MAX_WAIT_PRESENCE_MS:
+                            raise ValueError(
+                                f"tear : `after_contact_ms` doit être compris entre 0 et {MAX_WAIT_PRESENCE_MS} ms."
+                            )
+                        contact_ref = contacts.get(slot)
+                        if contact_ref is None:
+                            raise NoContactReference(
+                                f"tear after_contact_ms : aucun contact connu pour la fente {slot} "
+                                "(insert/glitch/ensure INSERTED requis dans cette session, avec timings calibrés)."
+                            )
+                        delay = max(0, after_contact - (_now_ms() - contact_ref))
+                    res = bench.observe(
+                        lambda: bench.tear_card(
+                            delay_ms=delay,
+                            extra_deg=int(req.get("extra_deg", 0)),
+                            wait=bool(req.get("wait", True)),
+                            settle=float(req.get("settle", 0.0)),
+                        ),
+                        **_presence_opts(req, False),
                     )
-                    _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
+                    _track_contact(slot, res)
+                    if res.armed:
+                        contacts.pop(slot, None)
+                    payload = _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id)
+                    if after_contact is not None:
+                        payload["after_contact_ms"] = after_contact
+                        payload["delay_ms"] = delay
+                        payload["contact_ref_ts_ms"] = contact_ref
+                    _write_ndjson(writer_out, payload)
                     continue
 
                 if cmd == "partial":
-                    res = bench.partial_insert(
-                        offset_deg=int(req.get("offset_deg", 3)),
-                        settle=float(req.get("settle", 0.2 if not use_reader else 0.35)),
+                    res = bench.observe(
+                        lambda: bench.partial_insert(
+                            offset_deg=int(req.get("offset_deg", 3)),
+                            settle=float(req.get("settle", 0.2 if not use_reader else 0.35)),
+                        ),
+                        **_presence_opts(req, False),
                     )
+                    _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
                     continue
 
                 if cmd == "glitch":
-                    res = bench.glitch_card(
-                        hold_ms=int(req.get("hold_ms", 250)),
-                        extra_deg=int(req.get("extra_deg", 0)),
-                        settle=float(req.get("settle", 0.0 if not use_reader else 0.25)),
+                    res = bench.observe(
+                        lambda: bench.glitch_card(
+                            hold_ms=int(req.get("hold_ms", 250)),
+                            extra_deg=int(req.get("extra_deg", 0)),
+                            settle=float(req.get("settle", 0.0 if not use_reader else 0.25)),
+                        ),
+                        **_presence_opts(req, False),
                     )
+                    _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
                     continue
 
                 if cmd == "ensure":
-                    res = bench.ensure_state(
-                        str(req.get("state", "INSERTED")),
-                        force=bool(req.get("force", False)),
-                        extra_deg=int(req.get("extra_deg", 0)),
+                    res = bench.observe(
+                        lambda: bench.ensure_state(
+                            str(req.get("state", "INSERTED")),
+                            force=bool(req.get("force", False)),
+                            extra_deg=int(req.get("extra_deg", 0)),
+                        ),
+                        **_presence_opts(req, True),
                     )
+                    _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
                     continue
 
                 if cmd == "rest":
-                    res = bench.rest(settle=float(req.get("settle", 0.2 if not use_reader else 0.35)))
+                    res = bench.observe(
+                        lambda: bench.rest(settle=float(req.get("settle", 0.2 if not use_reader else 0.35))),
+                        **_presence_opts(req, False),
+                    )
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
                     continue
 
