@@ -8,12 +8,13 @@ import time
 from typing import Any, Callable, Optional
 
 from banc_test.config import CalibrationStore, SlotCalibration
-from banc_test.hardware.reader import SmartCardReader
+from banc_test.hardware.reader import ReaderStatusError, SmartCardReader
 from banc_test.hardware.servo import (
     MAX_SAFE_ANGLE,
     MIN_SAFE_ANGLE,
     REST_ANGLE,
     ServoDriver,
+    ServoError,
     clamp_safe_angle,
 )
 
@@ -38,6 +39,21 @@ class ActionResult:
     delay_ms: int = 0                        # Délai programmé avant arrachage (ms)
     hold_ms: int = 0                         # Durée de retrait maintenu sur glitch (ms)
     skipped: bool = False                    # True si `ensure_state` a constaté que l'état était déjà atteint
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    """Résultat d'une comparaison état réel (présence PC/SC) / état théorique (UNO R3)."""
+
+    ok: bool                 # False uniquement si l'écart n'a pas pu être corrigé
+    slot: int
+    real_state: str          # "INSERTED" (carte présente dans la fente) | "REMOVED" (fente vide), vu par PC/SC
+    previous_state: str      # État théorique mémorisé par l'UNO avant la synchronisation
+    theoretical_state: str   # État théorique de l'UNO après la synchronisation
+    in_sync: bool            # True si aucun écart n'était constaté
+    changed: bool            # True si l'état de l'UNO a été réécrit (`SET_STATE`, sans mouvement du servo)
+    check_only: bool = False  # True en mode diagnostic (aucune écriture)
+    duration_ms: int = 0
 
 
 class BenchController:
@@ -489,6 +505,68 @@ class BenchController:
     def reset_theoretical_state(self) -> str:
         """Réinitialise l'état théorique de la carte à UNKNOWN sur l'UNO R3 (RAM + EEPROM)."""
         return self.servo.reset_card_state()
+
+    def sync_state(self, *, check_only: bool = False, settle_s: float = 0.3) -> SyncResult:
+        """Aligne l'état théorique de l'UNO R3 sur l'état RÉEL de la fente, sans bouger le servo.
+
+        L'état réel est la présence de la carte vue par PC/SC (`SCardGetStatusChange`, sans
+        `SCardConnect` : non intrusif, utilisable pendant que le logiciel testé tient le lecteur).
+        Cohérence admise :
+        - carte présente  -> l'UNO doit annoncer `INSERTED` ;
+        - fente vide      -> l'UNO doit annoncer `REMOVED` ou `PARTIAL` (une insertion partielle
+          s'arrête avant le contact : PC/SC ne la distingue pas d'une fente vide).
+        En cas d'écart, l'état est réécrit avec `SET_STATE` (RAM + EEPROM) puis relu : un firmware
+        trop ancien (sans `SET_STATE`) lève `ServoError` (`banc-cv flash-firmware`).
+
+        Garde-fous (l'état écrit est persistant, il ne doit jamais venir d'une lecture douteuse) :
+        - lecture PC/SC stricte : toute erreur PC/SC lève `ReaderStatusError`, jamais « fente vide » ;
+        - fente résolue sans repli par position ;
+        - refus si un arrachage différé est en attente sur l'UNO ;
+        - deux lectures espacées de `settle_s` secondes doivent concorder (PC/SC suit un mouvement
+          avec retard : ne pas lancer `sync` pendant ou juste après un mouvement du servo).
+        """
+        t0 = time.monotonic()
+        reader = self.reader if self.reader is not None else SmartCardReader(slot=self.slot)
+
+        uno = self.get_theoretical_state()
+        if bool(uno.get("pending", False)):
+            raise ServoError("Arrachage différé en attente sur l'UNO : attendre sa fin ou `banc-cv abort` avant `sync`.")
+        previous = str(uno.get("card", "UNKNOWN")).upper()
+
+        present = bool(reader.is_card_present_strict())
+        if settle_s > 0:
+            time.sleep(settle_s)
+            if bool(reader.is_card_present_strict()) != present:
+                raise ReaderStatusError(
+                    "État PC/SC instable (la présence a changé entre deux lectures) : "
+                    "réessayer une fois le mouvement terminé."
+                )
+        real = "INSERTED" if present else "REMOVED"
+        consistent = previous == "INSERTED" if present else previous in ("REMOVED", "PARTIAL")
+
+        current = previous
+        changed = False
+        if not consistent and not check_only:
+            self.servo.set_card_state(real, strict=True)
+            current = str(self.get_theoretical_state().get("card", "UNKNOWN")).upper()
+            if current != real:
+                raise ServoError(
+                    f"L'UNO n'a pas retenu l'état {real} (relu : {current}). "
+                    "Firmware sans SET_STATE ? Flasher avec `banc-cv flash-firmware`."
+                )
+            changed = True
+
+        return SyncResult(
+            ok=consistent or changed,
+            slot=self.slot,
+            real_state=real,
+            previous_state=previous,
+            theoretical_state=current,
+            in_sync=consistent,
+            changed=changed,
+            check_only=check_only,
+            duration_ms=int(round((time.monotonic() - t0) * 1000)),
+        )
 
     def ensure_state(
         self,

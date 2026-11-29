@@ -2,7 +2,10 @@
 
 Permet à un automate de test (ex. Cucumber/TypeScript) d'ouvrir l'Arduino UNO R3 une seule
 fois en `BeforeAll`, puis d'enchaîner les commandes (`tear`, `insert`, `remove`, `partial`,
-`glitch`, `state`, `ensure`, `abort`, `reset_state`) avec une latence série < 10 ms.
+`glitch`, `state`, `ensure`, `sync`, `abort`, `reset_state`) avec une latence série < 10 ms.
+
+`sync` (`{"cmd":"sync"}`, option `"check": true` pour un diagnostic sans écriture) aligne l'état
+théorique de l'UNO sur la présence réelle de la carte vue par PC/SC, sans mouvement du servo.
 """
 
 from __future__ import annotations
@@ -193,6 +196,27 @@ def run_session(
                         "port": drv.port,
                         "theoretical_state": new_st,
                         "duration_ms": int(round((time.monotonic() - t0) * 1000)),
+                        "ts_ms": _now_ms(),
+                    }
+                    if req_id is not None:
+                        resp["id"] = req_id
+                    _write_ndjson(writer_out, resp)
+                    continue
+
+                if cmd == "sync":
+                    sres = bench.sync_state(check_only=bool(req.get("check", False)))
+                    resp = {
+                        "ok": sres.ok,
+                        "action": "sync",
+                        "slot": slot,
+                        "port": drv.port,
+                        "real_state": sres.real_state,
+                        "previous_state": sres.previous_state,
+                        "theoretical_state": sres.theoretical_state,
+                        "in_sync": sres.in_sync,
+                        "changed": sres.changed,
+                        "check_only": sres.check_only,
+                        "duration_ms": sres.duration_ms,
                         "ts_ms": _now_ms(),
                     }
                     if req_id is not None:

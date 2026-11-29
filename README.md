@@ -131,6 +131,12 @@ banc-cv remove --slot 1 --machine
 banc-cv tear --slot 1 --delay-ms 150 --machine
 banc-cv rest --slot 1 --machine
 
+# Resynchroniser l'état théorique de l'UNO R3 sur la présence RÉELLE de la carte (PC/SC),
+# sans bouger le servo (carte déplacée à la main, session interrompue, état UNKNOWN…).
+# Fonctionne aussi en --machine : lecture PC/SC non intrusive (SCardGetStatusChange, sans connexion à la carte).
+banc-cv sync --slot 1
+banc-cv sync --slot 1 --check       # diagnostic seul, exit 1 si désynchronisé
+
 # Session persistante NDJSON (recommandée pour éviter le reset DTR de 2,2 s)
 banc-cv session --slot 1 --machine
 
