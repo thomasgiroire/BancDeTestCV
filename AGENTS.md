@@ -36,7 +36,7 @@ Ne pas publier de tag ni modifier le workflow de release sans demande explicite 
 
 ## 4. Garde-fous du projet
 
-- **Réseau** : aucune requête hors `banc-cv update --check` et du rappel de version (`api.github.com`, HTTPS, sans redirection). **`--machine` ne fait jamais de réseau.** Aucun téléchargement ni remplacement de binaire sans commande explicite.
+- **Réseau** : aucune requête hors `banc-cv update --check` et du rappel de version (`api.github.com`, HTTPS, sans redirection). **`--machine` ne fait jamais de réseau.** Aucun téléchargement ni remplacement de binaire sans commande explicite. La vérification TLS (certificat et nom d'hôte) ne se désactive jamais ; le repli sur `/etc/ssl/cert.pem` (macOS) et `BANC_CV_CA_BUNDLE` existent pour le binaire embarqué, sans sous-processus.
 - **Calibration** : `calibration.json` n'est jamais modifié ni supprimé par une mise à jour ou une installation (seul `banc-cv uninstall` la supprime).
 - **Matériel** : les tests n'utilisent que des doubles (`FakeServo`, lecteurs simulés), jamais le banc. Un agent ne lance pas de commande qui actionne le servo (`insert`, `remove`, `tear`, `partial`, `glitch`, `ensure`, `endurance`, `rest`) sans demande explicite. `sync --check`, `state` et `status` sont en lecture seule.
 - **Firmware** : toute nouvelle commande série doit se dégrader proprement sur un ancien firmware (erreur claire demandant `banc-cv flash-firmware`) et exige au minimum un incrément **mineur**.

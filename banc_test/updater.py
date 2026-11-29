@@ -28,6 +28,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import sys
 import time
 from typing import Any, Callable, Optional, TextIO
@@ -92,6 +93,51 @@ def validate_api_url(url: str) -> str:
     return url
 
 
+# Magasins de certificats racines du système, utilisés seulement si celui du Python embarqué est vide.
+_FALLBACK_CA_FILES: dict[str, tuple[str, ...]] = {
+    "darwin": ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"),
+}
+CA_BUNDLE_ENV = "BANC_CV_CA_BUNDLE"
+
+
+def _loaded_ca_count(ctx: Any) -> int:
+    try:
+        return int(ctx.cert_store_stats().get("x509_ca", 0))
+    except Exception:
+        return 0
+
+
+def build_ssl_context(
+    *,
+    platform: Optional[str] = None,
+    create: Callable[[], Any] = ssl.create_default_context,
+    isfile: Callable[[str], bool] = os.path.isfile,
+    environ: Optional[dict[str, str]] = None,
+) -> Any:
+    """Contexte TLS strict (certificat ET nom d'hôte vérifiés) avec repli sur le magasin système.
+
+    Le Python embarqué dans le binaire autonome (PyInstaller) n'a souvent AUCUN certificat racine :
+    sans repli, `update --check` échoue en `CERTIFICATE_VERIFY_FAILED`. Si le magasin par défaut est vide,
+    on charge le bundle système de la plateforme (macOS : `/etc/ssl/cert.pem` ; Windows : déjà fourni par
+    `create_default_context`). `BANC_CV_CA_BUNDLE` ajoute un fichier PEM (autorité d'entreprise, proxy TLS).
+    Le repli ne désactive jamais la vérification.
+    """
+    env = environ if environ is not None else os.environ
+    ctx = create()
+    custom = str(env.get(CA_BUNDLE_ENV, "")).strip()
+    if custom:
+        if not isfile(custom):
+            raise UpdateCheckError(f"{CA_BUNDLE_ENV} pointe vers un fichier introuvable : {custom}")
+        ctx.load_verify_locations(cafile=custom)
+        return ctx
+    if _loaded_ca_count(ctx) == 0:
+        for path in _FALLBACK_CA_FILES.get(platform or sys.platform, ()):
+            if isfile(path):
+                ctx.load_verify_locations(cafile=path)
+                break
+    return ctx
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
         raise UpdateCheckError(f"Redirection refusée vers {newurl}")
@@ -100,7 +146,13 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def http_get_json_bytes(url: str, timeout: float) -> bytes:
     """GET HTTPS borné en temps et en taille. Retourne le corps brut (au plus `MAX_RESPONSE_BYTES`)."""
     validate_api_url(url)
-    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        ssl_context = build_ssl_context()
+    except UpdateCheckError:
+        raise
+    except (ssl.SSLError, OSError) as exc:
+        raise UpdateCheckError(f"Impossible de charger les certificats TLS ({exc}).") from exc
+    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ssl_context))
     request = urllib.request.Request(
         url,
         headers={
@@ -121,7 +173,10 @@ def http_get_json_bytes(url: str, timeout: float) -> bytes:
         raise UpdateCheckError(f"GitHub a répondu HTTP {exc.code}.") from exc
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         reason = getattr(exc, "reason", exc)
-        raise UpdateCheckError(f"Impossible de joindre GitHub ({reason}).") from exc
+        hint = ""
+        if "CERTIFICATE_VERIFY_FAILED" in str(reason):
+            hint = f" Indiquez un fichier PEM de certificats racines avec {CA_BUNDLE_ENV} (ou SSL_CERT_FILE)."
+        raise UpdateCheckError(f"Impossible de joindre GitHub ({reason}).{hint}") from exc
     if len(body) > MAX_RESPONSE_BYTES:
         raise UpdateCheckError("Réponse GitHub trop volumineuse.")
     return body
