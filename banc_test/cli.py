@@ -23,6 +23,7 @@ from banc_test.hardware.reader import ReaderNotFoundError, SmartCardReader, list
 from banc_test.hardware.servo import ServoDriver, ServoError
 from banc_test.session import run_session
 from banc_test.uninstaller import run_uninstall
+from banc_test.updater import UpdateCheckError, check_latest_version, maybe_notify_update
 from banc_test import ui
 
 # Codes de sortie normalisés pour l'intégration CI / Gherkin (Cucumber)
@@ -993,7 +994,60 @@ def cmd_uninstall(
     return code
 
 
+def cmd_update(*, check: bool, machine_mode: bool, as_json: bool) -> int:
+    """`banc-cv update --check` : signale une nouvelle version (aucun téléchargement ni remplacement)."""
+
+    def _fail(message: str) -> int:
+        if as_json:
+            _emit_json({"ok": False, "action": "update_check", "error": message, "exit_code": EXIT_ACTION_FAILED})
+        else:
+            print(f"{ui.RED}ERREUR : {message}{ui.RESET}", file=sys.stderr)
+        return EXIT_ACTION_FAILED
+
+    if machine_mode:
+        return _fail("Mode automate : aucune requête réseau n'est émise (retirez --machine / BANC_CV_MACHINE).")
+    if not check:
+        return _fail(
+            "Seule la vérification est disponible : lancez `banc-cv update --check`. "
+            "Pour mettre à jour, téléchargez la dernière version : "
+            "https://github.com/thomasgiroire/BancDeTestCV/releases/latest"
+        )
+    try:
+        status = check_latest_version()
+    except UpdateCheckError as exc:
+        return _fail(str(exc))
+
+    if as_json:
+        _emit_json({**status.to_dict(), "exit_code": EXIT_OK})
+        return EXIT_OK
+
+    print(f"Version actuelle   : {status.current_version}")
+    print(f"Version disponible : {status.latest_version}")
+    if status.update_available:
+        print(f"{ui.YELLOW}Une nouvelle version est disponible.{ui.RESET} Notes et téléchargement : {status.release_url}")
+    else:
+        print(f"{ui.GREEN}banc-cv est à jour.{ui.RESET}")
+    return EXIT_OK
+
+
+# Contexte de la dernière invocation, utilisé pour le rappel passif de nouvelle version.
+_RUN_CONTEXT: dict[str, Any] = {}
+
+# Sous-commandes après lesquelles aucun rappel n'est affiché (redondant, interactif long ou flux machine).
+_NO_NOTICE_SUBCOMMANDS = ("update", "uninstall", "session", "monitor")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
+    """Exécute la commande puis, au plus une fois par 24 h, signale une nouvelle version (voir `updater`)."""
+    _RUN_CONTEXT.clear()
+    code = _main_impl(argv)
+    ctx = dict(_RUN_CONTEXT)
+    if ctx and ctx.get("subcommand") not in _NO_NOTICE_SUBCOMMANDS:
+        maybe_notify_update(machine_mode=bool(ctx["machine_mode"]), as_json=bool(ctx["as_json"]))
+    return code
+
+
+def _main_impl(argv: Optional[list[str]] = None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--json",
@@ -1047,6 +1101,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     banc-cv flash-firmware --port /dev/cu.usbmodem1101
     banc-cv flash-firmware --export-dir ./firmware_export
     banc-cv uninstall --yes
+
+  Vérifier la disponibilité d'une nouvelle version (requête GitHub explicite, jamais en --machine) :
+    banc-cv update --check
+    banc-cv update --check --json
 
   Astuce : utilisez `banc-cv <commande> -h` pour voir tous les paramètres d'une sous-commande."""
 
@@ -1210,10 +1268,22 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="Afficher les fichiers qui seraient supprimés sans rien effacer",
     )
 
+    p_update = sub.add_parser(
+        "update",
+        parents=[common],
+        help="Vérifier si une nouvelle version de `banc-cv` est disponible (aucun téléchargement)",
+    )
+    p_update.add_argument(
+        "--check",
+        action="store_true",
+        help="Interroger GitHub et signaler la version disponible (code 0 dans les deux cas, voir `update_available` en JSON)",
+    )
+
     args, remaining = parser.parse_known_args(argv)
 
     machine_mode = bool(getattr(args, "machine", False) or _env_flag_true("BANC_CV_MACHINE"))
     as_json = bool(getattr(args, "json", False) or machine_mode)
+    _RUN_CONTEXT.update(subcommand=args.subcommand, machine_mode=machine_mode, as_json=as_json)
     ui.init_console(no_color=bool(getattr(args, "no_color", False) or as_json))
 
     if args.subcommand == "calibrate":
@@ -1312,6 +1382,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             export_dir=args.export_dir,
             as_json=as_json,
         )
+    if args.subcommand == "update":
+        return cmd_update(check=bool(args.check), machine_mode=machine_mode, as_json=as_json)
     if args.subcommand == "uninstall":
         return cmd_uninstall(
             install_dir=args.install_dir,
