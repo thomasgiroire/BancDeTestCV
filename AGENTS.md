@@ -30,6 +30,8 @@ Règles du contrat à ne jamais casser en mineur/patch : codes de sortie `0` OK 
 
 **Le tag fait foi.** Sur un tag `v*`, le workflow exécute `packaging/set_version.py` avec le nom du tag **avant** le build : le binaire, `banc-cv --version` et le nom de l'archive portent la version du tag. Un tag qui n'est pas `vX.Y.Z` fait échouer le workflow à cette étape. Ne jamais publier un tag dont la version est inférieure ou égale à la dernière release.
 
+**Rétention : on ne conserve sur GitHub que les deux dernières versions** (fenêtre de rollback). À la fin d'une publication, le workflow lance `packaging/prune_releases.py --keep 2 --current <tag> --apply` : il supprime les releases plus anciennes (leurs archives), triées par **version** (pas par date), jamais la release qui vient d'être publiée, jamais un brouillon ni une pré-release. Les **tags Git sont conservés** (le code d'une version reste reconstructible). Un échec de cette étape n'invalide pas la release. Diagnostic sans rien supprimer : `python packaging/prune_releases.py` (sans `--apply`). Ne pas supprimer de release à la main au-delà de cette règle.
+
 Ne pas publier de tag ni modifier le workflow de release sans demande explicite du propriétaire du dépôt.
 
 ## 4. Garde-fous du projet

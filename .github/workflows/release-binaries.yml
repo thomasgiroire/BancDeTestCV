@@ -68,6 +68,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Le checkout vient EN PREMIER : il nettoie le répertoire de travail, après le téléchargement
+      # il supprimerait `artifacts/`. Il ne sert qu'au script de rétention.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -78,3 +83,14 @@ jobs:
         with:
           files: artifacts/**/*.zip
           generate_release_notes: true
+
+      # On ne conserve que les deux dernières versions (fenêtre de rollback). Supprime les releases
+      # plus anciennes (leurs archives), pas les tags Git. Jamais la release qui vient d'être publiée.
+      # Un échec ici ne doit pas invalider la release : continue-on-error.
+      - name: Keep only the two latest releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: python3 packaging/prune_releases.py --keep 2 --current "$REF_NAME" --repo "$REPO" --apply

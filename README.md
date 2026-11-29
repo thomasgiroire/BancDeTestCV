@@ -126,6 +126,16 @@ git tag v0.5.0 && git push origin v0.5.0  # déclenche le workflow de release
 
 Le tag poussé **fait foi** : le workflow exécute `packaging/set_version.py` sur le nom du tag avant le build, donc le binaire, `banc-cv --version` et le nom de l'archive portent toujours la version du tag, même si le commit n'a pas été incrémenté. Un tag qui n'est pas de la forme `vX.Y.Z` (pré-release comprise) fait échouer le workflow dès cette étape.
 
+### Revenir à la version précédente (rollback)
+
+GitHub ne conserve que les **deux dernières versions** (le workflow supprime les releases plus anciennes après chaque publication ; les tags Git restent). Pour revenir en arrière, télécharger l'archive de la version précédente, avec son numéro dans le nom, et relancer son `install.sh` (la calibration est conservée) :
+
+```bash
+# remplacer 0.4.0 par la version à restaurer (visible sur https://github.com/thomasgiroire/BancDeTestCV/releases)
+curl -fsSL -o /tmp/banc-cv-macos.zip https://github.com/thomasgiroire/BancDeTestCV/releases/download/v0.4.0/banc-cv-0.4.0-macos-arm64.zip \
+  && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg && /tmp/banc-cv-pkg/banc-cv-*/install.sh && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
+```
+
 👉 **Documentation complète (installation banc macOS/Windows, contrat JSON CLI & exemples Cucumber TypeScript) :**
 Voir [`docs/Guide_Installation_Et_Integration_Gherkin.md`](docs/Guide_Installation_Et_Integration_Gherkin.md).
 
