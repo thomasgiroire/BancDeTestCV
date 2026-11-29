@@ -148,7 +148,18 @@ Utilisez `banc-cv -h` ou `banc-cv <commande> -h` pour la liste complète des par
 
 ---
 
-## 7. Désinstallation
+## 7. Vérifier les mises à jour
+
+```bash
+banc-cv update --check          # signale si une version plus récente existe (aucun téléchargement)
+banc-cv update --check --json   # update_available, current_version, latest_version, release_url
+```
+
+- Pour mettre à jour : téléchargez la dernière archive sur GitHub Releases et relancez `install.sh` / `install.ps1` (`calibration.json` est conservé).
+- En terminal interactif, un rappel discret peut s'afficher au plus une fois par 24 h ; `BANC_CV_NO_UPDATE_CHECK=1` le désactive.
+- Aucune requête réseau en mode automate (`--machine`, `--json`, hors terminal) ; `banc-cv` ne télécharge ni n'exécute jamais de binaire et ne touche jamais à `calibration.json`.
+
+## 8. Désinstallation
 
 La désinstallation retire le binaire `banc-cv` (et l'entrée `PATH` utilisateur sous Windows) et **supprime systématiquement le fichier `calibration.json`** ainsi que le dossier de configuration du banc (`~/.config/banc-cv` sous macOS/Linux, `%APPDATA%\banc-cv` sous Windows).
 

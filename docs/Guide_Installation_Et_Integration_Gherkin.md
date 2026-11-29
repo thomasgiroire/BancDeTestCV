@@ -155,7 +155,21 @@ Vérifiez enfin que tout est au vert :
 banc-cv status
 ```
 
-### 3.4 Désinstaller `banc-cv` d'un banc de test
+### 3.4 Mettre à jour `banc-cv`
+
+`banc-cv` ne se met jamais à jour automatiquement et ne télécharge jamais de binaire : il **signale** seulement une nouvelle version.
+
+```bash
+banc-cv update --check          # texte : version actuelle / disponible / lien des notes
+banc-cv update --check --json   # JSON : current_version, latest_version, update_available, release_url
+```
+
+- Code de sortie `0` que le poste soit à jour ou non (lire `update_available`) ; `1` si GitHub est injoignable ou répond de façon invalide. Les codes `0..3` du contrat restent inchangés.
+- **Rappel passif :** en terminal interactif uniquement, une ligne `Nouvelle version X disponible (vous avez Y) : <lien>` peut s'afficher après une commande, au plus une fois par 24 h (timeout 2 s, échec silencieux, cache `update_check.json` dans le dossier de configuration). `BANC_CV_NO_UPDATE_CHECK=1` la désactive.
+- **Aucune requête réseau en mode automate :** `--machine`, `BANC_CV_MACHINE=1`, `--json` ou sortie non interactive n'émettent jamais de rappel ; `banc-cv update --check --machine` est refusé (code `1`) sans aucun accès réseau. Les runners Gherkin / CI ne sont donc jamais ralentis ni bloqués.
+- **Pour mettre à jour :** téléchargez la dernière archive depuis [GitHub Releases](https://github.com/thomasgiroire/BancDeTestCV/releases/latest) et relancez `./install.sh` ou `.\install.ps1` : `calibration.json` est conservé (la calibration n'est jamais touchée par la vérification de version).
+
+### 3.5 Désinstaller `banc-cv` d'un banc de test
 
 La procédure de désinstallation supprime l'exécutable `banc-cv` / `banc-cv.exe`, nettoie le `PATH` utilisateur Windows et **supprime systématiquement le fichier `calibration.json`** ainsi que le dossier de configuration du banc (`~/.config/banc-cv` sur macOS/Linux, `%APPDATA%\banc-cv` sur Windows).
 
@@ -206,6 +220,7 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 | Interroger / réinitialiser l'état théorique UNO R3 | `banc-cv state --machine` / `banc-cv reset-state --machine` | `< 10 ms` en session |
 | Resynchroniser l'état théorique sur la présence réelle (PC/SC), sans mouvement | `banc-cv sync --slot 1 --machine` (diagnostic : `--check`) ; en session : `{"cmd":"sync"}` (`"check":true` pour le diagnostic) | `< 50 ms` |
 | Retry d'insertion piloté par l'automate (`+1°`) | `banc-cv insert --slot 2 --machine --extra-deg 1` | `~3,5 s` (`~0,8 s` en session) |
+| Savoir si une nouvelle version de `banc-cv` existe (poste de maintenance, jamais en `--machine`) | `banc-cv update --check --json` | `< 2 s` (requête GitHub) |
 | Retirer la carte de la fente `1` ou `2` | `banc-cv remove --slot 2 --machine` | `~3,0 s` (`~0,6 s` en session) |
 | Mettre le servo au repos neutre (`90°`) | `banc-cv rest --slot 2 --machine` | `~2,6 s` (`~0,3 s` en session) |
 
@@ -290,6 +305,7 @@ Pratique pour configurer le runner CI / Cucumber du banc sans modifier les argum
 | `BANC_CV_READER_PREFIX` | Préfixe commun PC/SC des fentes `(1)` / `(2)` | `SMARTCARD READER ` | `SMARTCARD READER ` |
 | `BANC_CV_READER_SLOT_1` | Surcharger le nom exact PC/SC de la fente 1 | `SMARTCARD READER (1)` | `SMARTCARD READER 0` |
 | `BANC_CV_READER_SLOT_2` | Surcharger le nom exact PC/SC de la fente 2 | `SMARTCARD READER (2)` | `SMARTCARD READER 1` |
+| `BANC_CV_NO_UPDATE_CHECK` | `1` = désactiver le rappel passif de nouvelle version (déjà inactif en `--machine` / `--json` / hors terminal) | `1` | `1` |
 
 ---
 
