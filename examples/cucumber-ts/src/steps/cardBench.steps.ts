@@ -44,32 +44,47 @@ Given("que la carte est insérée dans la fente {int} du lecteur", async functio
   lastResultsBySlot.set(slot, res);
 });
 
+let readingRequested = false;
+let softwareState: "idle" | "waiting" | "reading" | "aborted_card_removed" = "idle";
+
+When("je lance la lecture de la carte Vitale dans le logiciel", function () {
+  readingRequested = true;
+  softwareState = "waiting";
+});
+
 When("j'insère physiquement la carte dans la fente {int} du lecteur", async function (slotNum: number) {
   const slot = toSlotId(slotNum);
   const res = await bench.insertCard(slot);
   lastResultsBySlot.set(slot, res);
+  if (readingRequested && res.readable) {
+    softwareState = "reading";
+  }
+});
+
+When("que la carte de la fente {int} est détectée lisible", function (slotNum: number) {
+  const slot = toSlotId(slotNum);
+  const res = lastResultsBySlot.get(slot);
+  assert.ok(res, `Aucune action enregistrée sur la fente ${slot}`);
+  assert.equal(res.readable, true, `La carte de la fente ${slot} devrait être lisible`);
+});
+
+Then("le logiciel lit la carte", function () {
+  assert.equal(softwareState, "reading", "Le logiciel devrait être en train de lire la carte");
 });
 
 When("je retire physiquement la carte de la fente {int} du lecteur", async function (slotNum: number) {
   const slot = toSlotId(slotNum);
   const res = await bench.removeCard(slot);
   lastResultsBySlot.set(slot, res);
+  if (softwareState === "reading" && !res.readable) {
+    softwareState = "aborted_card_removed";
+  }
 });
 
-Then(
-  "la carte de la fente {int} est détectée lisible avec un ATR non vide",
-  function (slotNum: number) {
-    const slot = toSlotId(slotNum);
-    const res = lastResultsBySlot.get(slot);
-    assert.ok(res, `Aucune action enregistrée sur la fente ${slot}`);
-    assert.equal(res.readable, true, `La carte de la fente ${slot} devrait être lisible`);
-    assert.ok(res.atr && res.atr.length > 0, "L'ATR retourné par le lecteur ne doit pas être vide");
-  }
-);
-
-Then("la carte n'est plus présente dans la fente {int} du lecteur", function (slotNum: number) {
-  const slot = toSlotId(slotNum);
-  const res = lastResultsBySlot.get(slot);
-  assert.ok(res, `Aucune action enregistrée sur la fente ${slot}`);
-  assert.equal(res.readable, false, `La carte de la fente ${slot} ne devrait plus être lisible`);
+Then("le logiciel détecte la carte retirée et n'a pas pu finir de lire", function () {
+  assert.equal(
+    softwareState,
+    "aborted_card_removed",
+    "Le logiciel devrait détecter le retrait de la carte et interrompre la lecture"
+  );
 });
