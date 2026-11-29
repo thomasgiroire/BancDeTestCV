@@ -1,0 +1,24 @@
+# Python & Virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Packaging & Build artifacts
+build/
+dist/
+firmware_export/
+
+# Local hardware calibration (never commit per-bench calibration)
+calibration.json
+
+# Node.js (Cucumber TypeScript example)
+examples/cucumber-ts/node_modules/
+examples/cucumber-ts/package-lock.json
+
+# OS & Editor files
+.DS_Store
+*.swp
+.idea/
+.vscode/

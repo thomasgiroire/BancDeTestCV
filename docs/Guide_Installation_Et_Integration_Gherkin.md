@@ -1,0 +1,324 @@
+# Guide de Packaging, d'Installation sur Banc de Test et d'Intégration Gherkin (`@cucumber/cucumber`)
+
+Ce document décrit comment **packager**, **installer** (sur **macOS** et **Windows**, sans Python requis sur le banc) et **intégrer** l'outil de pilotage matériel `banc-cv` avec la couche logicielle Gherkin / Cucumber du banc de test.
+
+---
+
+## 1. Vue d'ensemble de l'architecture sur le banc de test
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    BANC DE TEST (macOS ou Windows)                      │
+│                                                                         │
+│  ┌───────────────────────────┐      sous-processus CLI (--json)         │
+│  │  Runner Gherkin           │ ───────────────────────────────────►     │
+│  │  @cucumber/cucumber (TS)  │ ◄───────────────────────────────────     │
+│  │  (Step Definitions)       │      JSON stdout + exit code (0..3)      │
+│  └───────────────────────────┘                     │                    │
+│                                                    ▼                    │
+│                                      ┌──────────────────────────┐       │
+│                                      │   banc-cv / banc-cv.exe  │       │
+│                                      │ (Binaire autonome 0-dep) │       │
+│                                      └──────┬────────────┬──────┘       │
+└─────────────────────────────────────────────┼────────────┼──────────────┘
+                                  USB Série   │            │  PC/SC (OS)
+                                 (9600 bauds) │            │  WinSCard / PCSC
+                                              ▼            ▼
+                                    ┌──────────────┐  ┌──────────────────┐
+                                    │ Arduino UNO  │  │ Lecteur PC/SC    │
+                                    │ + Servo SG90 │  │ Fentes (1) & (2) │
+                                    └──────────────┘  └──────────────────┘
+```
+
+**Responsabilités découplées :**
+- **`banc-cv` (cet outil)** : pilote le servomoteur, gère les rattrapages dynamiques (`+1°..+3°`), remet le servo au repos (`90°` anti-chauffe), vérifie physiquement par **PC/SC** que la carte est bien `LISIBLE` (avec son `ATR`) ou `NON LISIBLE`, et expose un contrat CLI `--json` déterministe.
+- **Logiciel du banc de test (Gherkin / `@cucumber/cucumber`)** : exécute les scénarios métier `.feature` et appelle `banc-cv insert` / `banc-cv remove` lors des étapes nécessitant une action physique sur la carte.
+
+---
+
+## 2. Générer les packages d'installation (macOS & Windows)
+
+L'outil est compilé via **PyInstaller** en un exécutable unique autonome (`banc-cv` sur macOS, `banc-cv.exe` sur Windows) qui embarque :
+- l'interpréteur Python et toutes les bibliothèques (`pyserial`, `pyscard` + extensions natives SWIG PC/SC),
+- le firmware Arduino `banc_test_servo.ino` (extractible et téléversable directement depuis le binaire).
+
+> **Important :** PyInstaller ne fait pas de compilation croisée entre OS. Le binaire macOS se compile sur macOS, et le binaire Windows se compile sur Windows (ou automatiquement via le workflow CI GitHub Actions fourni).
+
+### Option A — Build automatique multi-OS via GitHub Actions (Recommandé)
+Le workflow `.github/workflows/release-binaries.yml` compile simultanément :
+- `banc-cv-<version>-macos-arm64.zip` (sur runner `macos-14`)
+- `banc-cv-<version>-windows-x86_64.zip` (sur runner `windows-latest`)
+
+Il se déclenche manuellement (*Actions → Build Standalone Binaries → Run workflow*) ou automatiquement lors du push d'un tag Git `v*` (ex. `git tag v0.3.0 && git push --tags`).
+
+### Option B — Build local sur un poste de développement
+
+**Sur macOS :**
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[packaging]"
+.venv/bin/python packaging/build_release.py
+# Produit : dist/banc-cv-0.3.0-macos-arm64.zip
+```
+
+**Sur Windows (PowerShell) :**
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\pip install -e ".[packaging]"
+.\.venv\Scripts\python packaging\build_release.py
+# Produit : dist\banc-cv-0.3.0-windows-x86_64.zip
+```
+
+### Contenu de l'archive `.zip` livrée au banc de test
+```text
+banc-cv-0.3.0-<os>-<arch>/
+├── banc-cv (ou banc-cv.exe)          # Binaire autonome (aucun Python requis)
+├── install.sh                        # Installeur macOS / Linux
+├── install.ps1                       # Installeur Windows (PowerShell)
+├── uninstall.sh                      # Désinstalleur macOS / Linux
+├── uninstall.ps1                     # Désinstalleur Windows (PowerShell)
+├── README.md                         # Guide rapide poste automate
+├── GUIDE_INSTALLATION_GHERKIN.md     # Ce guide
+└── firmware/
+    └── banc_test_servo/
+        └── banc_test_servo.ino       # Code source du firmware (aussi embarqué dans le binaire)
+```
+
+---
+
+## 3. Télécharger, installer et initialiser `banc-cv` sur un banc de test
+
+Les archives autonomes sont publiées sur **[GitHub Releases (`latest`)](https://github.com/thomasgiroire/BancDeTestCV/releases/latest)** :
+- **macOS (`arm64`) :** `https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip`
+- **Windows (`x86_64`) :** `https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip`
+
+### 3.1 Installation sur un banc **macOS**
+
+- **En une commande via `curl` :**
+  ```bash
+  curl -fsSL -o /tmp/banc-cv-macos.zip \
+    https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip \
+    && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg \
+    && /tmp/banc-cv-pkg/banc-cv-*/install.sh \
+    && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
+  ```
+- **Ou manuellement depuis l'archive téléchargée :**
+  1. Décompressez `banc-cv-0.3.0-macos-arm64.zip` sur le banc.
+  2. Lancez le script d'installation (il copie le binaire dans `/usr/local/bin` ou `~/.local/bin` et retire la quarantaine Gatekeeper) :
+     ```bash
+     cd banc-cv-0.3.0-macos-arm64
+     ./install.sh
+     ```
+3. *(Si l'Arduino du banc est neuf / non flashé)* Installez `arduino-cli` (`brew install arduino-cli`) puis flashez le firmware embarqué :
+   ```bash
+   banc-cv flash-firmware
+   # ou en une seule étape à l'installation : ./install.sh --flash
+   ```
+
+### 3.2 Installation sur un banc **Windows**
+
+1. **Prérequis matériel Windows :**
+   - Vérifiez que le lecteur de carte à puce apparaît dans le Gestionnaire de périphériques (*Lecteurs de cartes à puce*). Le script `install.ps1` vérifie que le service Windows **Carte à puce (`SCardSvr`)** est démarré.
+   - Si l'Arduino est un clone type Elegoo avec puce USB **CH340**, assurez-vous que le pilote Windows CH340 est installé pour qu'un port `COMx` apparaisse dans *Ports (COM et LPT)*.
+2. Décompressez `banc-cv-0.3.0-windows-x86_64.zip`, ouvrez **PowerShell** dans ce dossier et exécutez :
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   .\install.ps1
+   ```
+   Le binaire est installé dans `%LOCALAPPDATA%\Programs\banc-cv\banc-cv.exe` et ajouté automatiquement au `PATH` de l'utilisateur.
+3. *(Si l'Arduino du banc est neuf / non flashé)* Installez `arduino-cli` (`winget install ArduinoSA.CLI`), puis lancez :
+   ```powershell
+   banc-cv flash-firmware
+   # (Alternative sans arduino-cli : ouvrez firmware\banc_test_servo\banc_test_servo.ino dans Arduino IDE)
+   ```
+
+### 3.3 Calibration mécanique initiale du banc (1 seule fois par banc)
+
+Chaque banc possède sa propre géométrie physique (position exacte de la biellette et du lecteur). Après l'installation, lancez l'assistant interactif sur la fente équipée :
+
+```bash
+banc-cv calibrate --slot 1
+# ou pour la fente 2 :
+banc-cv calibrate --slot 2
+```
+
+Le fichier `calibration.json` est enregistré automatiquement dans un dossier persistant propre au banc (conservé lors des mises à jour du binaire `banc-cv`) :
+- **macOS** : `~/.config/banc-cv/calibration.json`
+- **Windows** : `%APPDATA%\banc-cv\calibration.json`
+
+> **Détection automatique au démarrage :** Si `calibration.json` a été supprimé (par exemple après `banc-cv uninstall`) ou que la fente demandée n'est pas encore calibrée :
+> - **En mode interactif (terminal humain)** : toute commande métier (`status`, `insert`, `remove`, `tear`, `endurance`, etc.) détecte l'absence de calibration dès le démarrage, propose **« Lancer la calibration maintenant ? [O/n] »**, puis poursuit automatiquement la commande une fois la calibration terminée.
+> - **En mode automate (`--json` / `--machine`)** : aucun prompt interactif n'est affiché pour ne jamais bloquer la CI ; la CLI renvoie immédiatement le code `3` avec `"calibration_required": true` et `"calibration_command"`.
+
+Vérifiez enfin que tout est au vert :
+```bash
+banc-cv status
+```
+
+### 3.4 Désinstaller `banc-cv` d'un banc de test
+
+La procédure de désinstallation supprime l'exécutable `banc-cv` / `banc-cv.exe`, nettoie le `PATH` utilisateur Windows et **supprime systématiquement le fichier `calibration.json`** ainsi que le dossier de configuration du banc (`~/.config/banc-cv` sur macOS/Linux, `%APPDATA%\banc-cv` sur Windows).
+
+> **Note mise à jour vs désinstallation :** Pour une simple **mise à jour** du binaire en conservant la calibration mécanique du banc, relancez directement `./install.sh` ou `.\install.ps1` sans désinstaller. N'utilisez `uninstall` que pour remettre le poste à zéro.
+
+- **Via la sous-commande intégrée (macOS & Windows) :**
+  ```bash
+  banc-cv uninstall          # Confirmation interactive
+  banc-cv uninstall --yes    # Désinstallation directe (CI / scripts)
+  banc-cv uninstall --dry-run
+  ```
+- **Sur macOS / Linux via le script du package :**
+  ```bash
+  ./uninstall.sh --yes
+  # Si le binaire a été installé dans /usr/local/bin avec privilèges admin :
+  sudo ./uninstall.sh --yes
+  ```
+- **Sur Windows (PowerShell) via le script du package :**
+  ```powershell
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+  .\uninstall.ps1 -Yes
+  ```
+
+---
+
+## 4. Contrat d'interface CLI pour l'implémentation Gherkin
+
+L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--json`**. Dans ce mode :
+- aucune couleur ANSI ni texte parasite n'est émis sur `stdout`,
+- `stdout` contient **toujours un unique objet JSON valide** sur une ligne (même en cas d'erreur !).
+
+### 4.1 Commandes principales à appeler depuis les steps Gherkin
+
+> **Mode banc de test (`--no-reader` / `BANC_CV_NO_READER=1`) :**
+> Sur le banc de test, le lecteur PC/SC est utilisé par le logiciel métier testé. Passez **`--no-reader`** (ou définissez `BANC_CV_NO_READER=1`) pour que `banc-cv` pilote **exclusivement le servomoteur** sans jamais interroger PC/SC. L'automate de test vérifie lui-même l'état de la carte via le logiciel métier et peut, si nécessaire, relancer l'action avec `--extra-deg 1` (jusqu'à `3`) pour compenser un léger jeu mécanique.
+> En phase de **calibration / configuration** (`banc-cv calibrate`, `banc-cv endurance`), `banc-cv` conserve son accès PC/SC natif.
+
+| Besoin Gherkin | Commande CLI à exécuter | Durée typique |
+| :--- | :--- | :--- |
+| Démarrer une session persistante (recommandé pour l'arrachage) | `banc-cv session --machine --slot 1` | `~2,2 s` (1 seule fois en `BeforeAll`, puis `< 10 ms`/cmd) |
+| Vérifier que le banc est prêt (`BeforeAll`) | `banc-cv status --machine` | `~2,5 s` |
+| Insérer la carte dans la fente `1` ou `2` | `banc-cv insert --slot 2 --machine` | `~3,5 s` (`~0,8 s` en session) |
+| Arrachage rapide pendant signature (`tear`) | `banc-cv tear --slot 1 --delay-ms 150 --machine` | `~40–60 ms` en session (+ `delay_ms`) |
+| Insertion partielle (carte mal enfoncée) | `banc-cv partial --slot 1 --offset-deg 3 --machine` | `~0,3 s` en session |
+| Micro-coupure (retrait rapide + réinsertion) | `banc-cv glitch --slot 1 --hold-ms 250 --machine` | `hold_ms + ~0,6 s` en session |
+| Garantir un état avant/après scénario (`After`) | `banc-cv ensure INSERTED --slot 1 --machine` | `< 10 ms` si déjà insérée |
+| Interroger / réinitialiser l'état théorique UNO R3 | `banc-cv state --machine` / `banc-cv reset-state --machine` | `< 10 ms` en session |
+| Retry d'insertion piloté par l'automate (`+1°`) | `banc-cv insert --slot 2 --machine --extra-deg 1` | `~3,5 s` (`~0,8 s` en session) |
+| Retirer la carte de la fente `1` ou `2` | `banc-cv remove --slot 2 --machine` | `~3,0 s` (`~0,6 s` en session) |
+| Mettre le servo au repos neutre (`90°`) | `banc-cv rest --slot 2 --machine` | `~2,6 s` (`~0,3 s` en session) |
+
+> **Mode machine (`--machine` / `BANC_CV_MACHINE=1`) :** Active automatiquement `--json --no-color --no-reader` pour une intégration orientée automate sans sortie décorative.
+>
+> **Mode session persistante (`banc-cv session --machine`) :** Indispensable pour les tests d'**arrachage pendant signature SESAM-Vitale**. Le port série reste ouvert entre les commandes (zéro reset DTR), les délais physiques mesurés lors de la calibration (`timings.remove_fast_ms`, `timings.insert_ms`) sont renvoyés dès l'événement `ready`, et chaque commande NDJSON accepte un champ `id` recopié dans la réponse. Voir `BenchSessionClient` dans `examples/cucumber-ts/src/benchCli.ts`.
+
+> **Note sur les timeouts Cucumber :** À chaque ouverture du port série USB, l'Arduino UNO R3 effectue un reset matériel (`DTR`) nécessitant `2,2 s` d'initialisation avant le mouvement du servo. Configurez un **timeout d'au moins `15 000 ms` (`15 s`)** sur les steps Cucumber qui appellent `banc-cv` (pour couvrir le boot + le mouvement + d'éventuels rattrapages dynamiques `+1°..+3°`).
+
+### 4.2 Codes de sortie (`exit code`)
+
+| Exit code | Signification | Action recommandée côté runner Gherkin |
+| :---: | :--- | :--- |
+| **`0`** | **Succès** : mouvement effectué **et** état de lecture PC/SC confirmé (`LISIBLE` sur `insert`, `NON LISIBLE` sur `remove`). | Marquer le step `PASSED`. |
+| **`1`** | **Échec métier / mécanique** : après tous les essais de rattrapage dynamique, la carte reste non lisible (sur `insert`) ou encore lisible (sur `remove`). | Faire échouer le scénario (carte mal engagée, lecteur en veille). |
+| **`2`** | **Erreur matérielle** : Arduino débranché (`ServoError`) ou lecteur PC/SC absent (`ReaderNotFoundError`). | Stopper la suite de tests (problème câblage USB du banc). |
+| **`3`** | **Banc non calibré** : `calibration.json` introuvable ou fente non calibrée. | Stopper dès `BeforeAll` en demandant `banc-cv calibrate --slot N`. |
+
+### 4.3 Exemples de réponses JSON (`stdout`)
+
+**Insertion réussie (`exit code 0`) :**
+```json
+{
+  "ok": true,
+  "action": "insert",
+  "slot": 1,
+  "reader": "SMARTCARD READER (1)",
+  "port": "COM3",
+  "readable": true,
+  "atr": "3B AC 00 40 2A 00 12 25 00 64 80 00 03 10 00 90 00",
+  "target_angle": 97,
+  "used_angle": 97,
+  "extra_deg": 0,
+  "attempts": 1,
+  "exit_code": 0
+}
+```
+
+**Retrait réussi (`exit code 0`) :**
+```json
+{
+  "ok": true,
+  "action": "remove",
+  "slot": 1,
+  "reader": "SMARTCARD READER (1)",
+  "port": "COM3",
+  "readable": false,
+  "atr": "",
+  "target_angle": 63,
+  "used_angle": 63,
+  "extra_deg": 0,
+  "attempts": 1,
+  "exit_code": 0
+}
+```
+
+**Erreur structurée (`exit code 2` ou `3`) :**
+```json
+{
+  "ok": false,
+  "action": "insert",
+  "slot": 1,
+  "reader_checked": false,
+  "error": "C:\\Users\\bench\\AppData\\Roaming\\banc-cv\\calibration.json introuvable. Lancez d'abord la calibration (`banc-cv calibrate --slot 1`).",
+  "error_type": "CalibrationError",
+  "calibration_required": true,
+  "calibration_path": "C:\\Users\\bench\\AppData\\Roaming\\banc-cv\\calibration.json",
+  "calibration_command": "banc-cv calibrate --slot 1",
+  "exit_code": 3
+}
+```
+
+### 4.4 Variables d'environnement supportées sur le banc
+
+Pratique pour configurer le runner CI / Cucumber du banc sans modifier les arguments CLI :
+
+| Variable | Rôle | Exemple macOS | Exemple Windows |
+| :--- | :--- | :--- | :--- |
+| `BANC_CV_BIN` | Chemin vers le binaire (utilisé par le wrapper TS) | `/usr/local/bin/banc-cv` | `C:\Tools\banc-cv\banc-cv.exe` |
+| `BANC_CV_PORT` | Forcer le port série Arduino | `/dev/cu.usbmodem2101` | `COM4` |
+| `BANC_CV_CALIBRATION` | Chemin personnalisé vers `calibration.json` | `/etc/banc-cv/calibration.json` | `C:\banc-cv\calibration.json` |
+| `BANC_CV_READER_PREFIX` | Préfixe commun PC/SC des fentes `(1)` / `(2)` | `SMARTCARD READER ` | `SMARTCARD READER ` |
+| `BANC_CV_READER_SLOT_1` | Surcharger le nom exact PC/SC de la fente 1 | `SMARTCARD READER (1)` | `SMARTCARD READER 0` |
+| `BANC_CV_READER_SLOT_2` | Surcharger le nom exact PC/SC de la fente 2 | `SMARTCARD READER (2)` | `SMARTCARD READER 1` |
+
+---
+
+## 5. Exemple complet TypeScript + `@cucumber/cucumber`
+
+Un projet complet prêt à copier est fourni dans le dossier [`examples/cucumber-ts/`](../examples/cucumber-ts/) :
+- `examples/cucumber-ts/src/benchCli.ts` : client TypeScript typé multi-OS (`macOS` & `Windows`) encapsulant `execFile`, le parsing JSON, les timeouts et les messages de diagnostic.
+- `examples/cucumber-ts/features/lecteur_carte.feature` : scénario Gherkin en français.
+- `examples/cucumber-ts/src/steps/cardBench.steps.ts` : *step definitions* (`BeforeAll`, `Given`, `When`, `Then`).
+
+### Extrait d'utilisation dans les Step Definitions TypeScript
+
+```typescript
+import { Given, When, setDefaultTimeout } from "@cucumber/cucumber";
+import { BenchCliClient } from "../benchCli.js";
+
+setDefaultTimeout(20_000);
+const bench = new BenchCliClient();
+
+When("j'insère physiquement la carte dans la fente {int} du lecteur", async function (slot: number) {
+  await bench.insertCard(slot as 1 | 2);
+});
+
+When("je retire physiquement la carte de la fente {int} du lecteur", async function (slot: number) {
+  await bench.removeCard(slot as 1 | 2);
+});
+```
+
+Pour tester l'exemple directement sur un banc équipé de Node.js (>= 18) et de `banc-cv` installé :
+```bash
+cd examples/cucumber-ts
+npm install
+npm run test:bdd
+```

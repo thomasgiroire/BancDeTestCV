@@ -1,0 +1,83 @@
+"""Tests E2E de la CLI `banc-cv` (avec et sans fichier de calibration)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from banc_test.config import CalibrationStore, SlotCalibration
+
+
+def _run_banc_cv(args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    merged_env = os.environ.copy()
+    if env:
+        merged_env.update(env)
+    return subprocess.run(
+        [sys.executable, "-m", "banc_test.cli", *args],
+        capture_output=True,
+        text=True,
+        env=merged_env,
+        timeout=15,
+    )
+
+
+class E2ECliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.missing_cal = Path(self.tmp.name) / "missing_calibration.json"
+        self.valid_cal = Path(self.tmp.name) / "calibration.json"
+        store = CalibrationStore(self.valid_cal)
+        store.save_slot(
+            1,
+            SlotCalibration(
+                reader="SMARTCARD READER (1)",
+                rest_angle=80,
+                insert_angle=92,
+                remove_angle=74,
+                safe_insert_angle=95,
+                safe_remove_angle=53,
+                verified=True,
+            ),
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_e2e_without_calibration_returns_exit_not_calibrated(self) -> None:
+        for cmd in ("insert", "remove", "tear", "partial", "glitch"):
+            res = _run_banc_cv([cmd, "--slot", "1", "--no-reader", "--calibration", str(self.missing_cal), "--json"])
+            self.assertEqual(res.returncode, 3, f"{cmd} stderr={res.stderr} stdout={res.stdout}")
+            payload = json.loads(res.stdout)
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["exit_code"], 3)
+            self.assertTrue(payload["calibration_required"])
+            self.assertIn("banc-cv calibrate --slot 1", payload["calibration_command"])
+
+    def test_e2e_status_without_calibration(self) -> None:
+        res = _run_banc_cv(["status", "--no-reader", "--calibration", str(self.missing_cal), "--json"])
+        self.assertIn(res.returncode, (0, 2))
+        payload = json.loads(res.stdout)
+        self.assertFalse(payload["calibration_exists"])
+        self.assertTrue(payload["calibration_required"])
+
+    def test_e2e_with_calibration_status_and_hardware_handling(self) -> None:
+        res = _run_banc_cv(["status", "--no-reader", "--calibration", str(self.valid_cal), "--json"])
+        self.assertIn(res.returncode, (0, 2))
+        payload = json.loads(res.stdout)
+        self.assertTrue(payload["calibration_exists"])
+        self.assertIn("slot_1", payload["calibration"])
+
+        # Sans matériel branché, la CLI doit échouer proprement en JSON (code 2), ou réussir (code 0) si le banc est branché
+        res_ins = _run_banc_cv(["insert", "--slot", "1", "--no-reader", "--calibration", str(self.valid_cal), "--json"])
+        self.assertIn(res_ins.returncode, (0, 2))
+        payload_ins = json.loads(res_ins.stdout)
+        self.assertEqual(payload_ins["exit_code"], res_ins.returncode)
+
+
+if __name__ == "__main__":
+    unittest.main()

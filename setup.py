@@ -1,0 +1,21 @@
+from setuptools import find_packages, setup
+
+setup(
+    name="banc-test-cv",
+    version="0.3.0",
+    description="Architecture modulaire de pilotage du banc de test lecteur de carte à puce (SESAM-Vitale / CPS)",
+    packages=find_packages(include=["banc_test", "banc_test.*"]),
+    python_requires=">=3.9",
+    install_requires=[
+        "pyserial>=3.5",
+        "pyscard>=2.0",
+    ],
+    extras_require={
+        "packaging": ["pyinstaller>=6.0"],
+    },
+    entry_points={
+        "console_scripts": [
+            "banc-cv=banc_test.cli:main",
+        ],
+    },
+)
