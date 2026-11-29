@@ -39,6 +39,8 @@ Les packages autonomes pré-compilés (`banc-cv` pour macOS Apple Silicon et `ba
 - 🍎 **macOS (Apple Silicon `arm64`) :** [`banc-cv-0.3.0-macos-arm64.zip`](https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-macos-arm64.zip)
 - 🪟 **Windows (`x86_64`) :** [`banc-cv-0.3.0-windows-x86_64.zip`](https://github.com/thomasgiroire/BancDeTestCV/releases/latest/download/banc-cv-0.3.0-windows-x86_64.zip)
 
+> **Mises à jour :** `banc-cv update --check` indique si une version plus récente est disponible, et `banc-cv` affiche au plus une fois par 24 h un rappel discret en terminal interactif (désactivable via `BANC_CV_NO_UPDATE_CHECK=1`, jamais en mode `--machine` / `--json`). Pour mettre à jour, retéléchargez la dernière archive et relancez `install.sh` / `install.ps1` (`calibration.json` est conservé).
+
 ### Installation en une commande via `curl` (macOS)
 
 Télécharge la dernière archive, l'extrait et installe `banc-cv` dans `/usr/local/bin` ou `~/.local/bin` (en retirant automatiquement la quarantaine Gatekeeper) :
@@ -84,8 +86,9 @@ Remove-Item $Zip, $Dir -Recurse -Force
   - `tear` / `partial` / `glitch` / `session` : arrachage rapide pendant signature, insertion partielle, micro-coupure et session série persistante NDJSON (zéro reset DTR).
   - `rest()` : positionnement neutre à `90°`.
 - `banc_test/firmware_manager.py` : Extraction et flash automatique du firmware Arduino embarqué (`banc-cv flash-firmware`).
-- `banc_test/cli.py` : Commande CLI unifiée **`banc-cv`** avec sortie structurée **`--json` / `--machine`** et codes de retour normalisés (`0..3`) pour l'automatisation Gherkin / Cucumber (inclut `banc-cv uninstall`).
+- `banc_test/cli.py` : Commande CLI unifiée **`banc-cv`** avec sortie structurée **`--json` / `--machine`** et codes de retour normalisés (`0..3`) pour l'automatisation Gherkin / Cucumber (inclut `banc-cv uninstall` et `banc-cv update --check`).
 - `banc_test/uninstaller.py` : Procédure de désinstallation propre supprimant le binaire, le dossier de configuration et systématiquement `calibration.json`.
+- `banc_test/updater.py` : Vérification de nouvelle version (`banc-cv update --check`) et rappel passif quotidien ; signalement uniquement, aucun téléchargement.
 - `packaging/` : Configuration **PyInstaller** (`banc-cv.spec`), générateur d'archive autonome (`build_release.py`), installeurs (`install.sh`, `install.ps1`) et désinstalleurs (`uninstall.sh`, `uninstall.ps1`).
 - `examples/cucumber-ts/` : Exemple complet d'intégration **TypeScript + `@cucumber/cucumber`** appelant le binaire `banc-cv`.
 
@@ -146,9 +149,25 @@ banc-cv endurance --slot 1 --cycles 20
 # Surveillance temps réel PC/SC
 banc-cv monitor
 
+# Vérifier si une nouvelle version existe (requête GitHub explicite, jamais en --machine)
+banc-cv update --check
+
 # Désinstallation complète (supprime le binaire et calibration.json)
 banc-cv uninstall --yes
 ```
+
+## Vérification de nouvelle version
+
+`banc-cv` ne se met **jamais** à jour tout seul : il se contente de **signaler** qu'une version plus récente existe, la mise à jour restant manuelle (relancer `install.sh` / `install.ps1` de la nouvelle archive : `calibration.json` est conservé).
+
+```bash
+banc-cv update --check          # version actuelle / disponible + lien des notes de version
+banc-cv update --check --json   # {"current_version", "latest_version", "update_available", "release_url", ...}
+```
+
+- `update --check` interroge uniquement `https://api.github.com/repos/thomasgiroire/BancDeTestCV/releases/latest` (HTTPS, aucune redirection suivie, réponse limitée à 1 Mio, pré-releases ignorées). Code de sortie `0` que la version soit à jour ou non (lire `update_available` en JSON) ; `1` si GitHub est injoignable ou répond de façon invalide. Aucun nouveau code de sortie n'est introduit (`0..3` inchangés).
+- **Rappel passif :** dans un terminal interactif, après une commande, `banc-cv` affiche au plus **1 fois par 24 h** une ligne `Nouvelle version X disponible (vous avez Y) : <lien>` (timeout 2 s, échec silencieux, résultat mis en cache dans `update_check.json` du dossier de configuration, jamais dans `calibration.json`). Désactivation : `BANC_CV_NO_UPDATE_CHECK=1`.
+- **Politique réseau :** aucune requête n'est émise en mode automate (`--machine`, `BANC_CV_MACHINE=1`), avec `--json`, hors terminal interactif ni avec `BANC_CV_NO_UPDATE_CHECK=1` ; aucun binaire n'est jamais téléchargé ni exécuté par `banc-cv` ; la calibration n'est jamais touchée ; aucune télémétrie.
 
 ## Désinstallation
 
