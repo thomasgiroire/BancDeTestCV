@@ -486,7 +486,7 @@ class SessionTests(_CalMixin):
 
     def test_action_presence_and_check_presence_false(self) -> None:
         lines = [
-            '{"id":1,"cmd":"insert"}',
+            '{"id":1,"cmd":"insert","check_presence":true}',
             '{"id":2,"cmd":"remove","check_presence":false}',
             '{"id":3,"cmd":"tear","check_presence":true,"settle_s":0.1}',
         ]
@@ -501,11 +501,33 @@ class SessionTests(_CalMixin):
         self.assertIn("loss_ts_ms", by[2])
 
     def test_session_pcsc_error_keeps_ok(self) -> None:
-        resp = self._session(['{"id":1,"cmd":"insert"}'], _Servo(), _Reader(error=ReaderStatusError("KO")))
+        resp = self._session(
+            ['{"id":1,"cmd":"insert","check_presence":true}'], _Servo(), _Reader(error=ReaderStatusError("KO"))
+        )
         r = [l for l in resp if l.get("id") == 1][0]
         self.assertTrue(r["ok"])
         self.assertIsNone(r["present"])
         self.assertIn("presence_error", r)
+
+    def test_session_does_not_read_presence_nor_wait_by_default(self) -> None:
+        """Non-régression : sans option, la session ne lit pas PC/SC et ne retarde pas sa réponse
+        (un automate qui enchaîne `insert` puis `tear` compte sur ce timing)."""
+        rd = _Reader(True)
+        out = io.StringIO()
+        reqs = "\n".join(
+            ['{"id":1,"cmd":"insert"}', '{"id":2,"cmd":"remove"}', '{"id":3,"cmd":"ensure","state":"INSERTED"}', '{"cmd":"quit"}']
+        ) + "\n"
+        with patch("banc_test.bench.SmartCardReader", return_value=rd), patch(
+            "banc_test.session.SmartCardReader", return_value=rd
+        ), patch("banc_test.bench.time.sleep") as slept:
+            run_session(servo=_Servo(), calibration_path=str(self.cal), in_stream=io.StringIO(reqs), out_stream=out)
+        by = {json.loads(l).get("id"): json.loads(l) for l in out.getvalue().splitlines() if '"id"' in l}
+        for i in (1, 2, 3):
+            self.assertIs(by[i]["present_checked"], False, f"requête {i}")
+            self.assertIsNone(by[i]["present"], f"requête {i}")
+            self.assertNotIn("presence_error", by[i])
+        presence_settles = [c for c in slept.call_args_list if c.args and c.args[0] == 0.3]
+        self.assertEqual(presence_settles, [], "la session ne doit pas attendre la stabilisation de présence par défaut")
 
     def test_wait_presence_command_and_cap(self) -> None:
         servo = _Servo()

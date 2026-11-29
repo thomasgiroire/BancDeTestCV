@@ -5,8 +5,8 @@ fois en `BeforeAll`, puis d'enchaîner les commandes (`tear`, `insert`, `remove`
 `glitch`, `state`, `ensure`, `sync`, `abort`, `reset_state`) avec une latence série < 10 ms.
 
 Retour d'information (champs additifs, jamais de changement du contrat) : `present` /
-`present_checked` / `presence_matches` (lecture PC/SC non intrusive APRÈS le mouvement, `check_presence`
-et `settle_s`), `started_ts_ms`, `contact_ts_ms` / `loss_ts_ms` (ESTIMATIONS issues de la calibration).
+`present_checked` / `presence_matches` (lecture PC/SC non intrusive APRÈS le mouvement, uniquement sur
+demande en session : `"check_presence": true` et `settle_s`, pour ne pas retarder les réponses), `started_ts_ms`, `contact_ts_ms` / `loss_ts_ms` (ESTIMATIONS issues de la calibration).
 `wait_presence` (`{"cmd":"wait_presence","state":"INSERTED","timeout_ms":10000}`) BLOQUE la boucle
 de session pendant l'attente (plafonnée à 60 000 ms) et ne bouge jamais le servo. `tear` accepte
 `after_contact_ms` (délai relatif au dernier contact estimé de la fente, mémorisé par la session).
@@ -361,7 +361,7 @@ def run_session(
                             rest_settle=float(req.get("rest_settle", 0.2 if not use_reader else 0.35)),
                             return_to_rest=bool(req.get("return_to_rest", True)),
                         ),
-                        **_presence_opts(req, True),
+                        **_presence_opts(req, False),
                     )
                     _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
@@ -374,7 +374,7 @@ def run_session(
                             extra_deg=int(req.get("extra_deg", 0)),
                             settle=float(req.get("settle", 0.25 if not use_reader else 0.45)),
                         ),
-                        **_presence_opts(req, True),
+                        **_presence_opts(req, False),
                     )
                     _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
@@ -451,7 +451,7 @@ def run_session(
                             force=bool(req.get("force", False)),
                             extra_deg=int(req.get("extra_deg", 0)),
                         ),
-                        **_presence_opts(req, True),
+                        **_presence_opts(req, False),
                     )
                     _track_contact(slot, res)
                     _write_ndjson(writer_out, _result_to_payload(res, slot=slot, port=drv.port, req_id=req_id))
