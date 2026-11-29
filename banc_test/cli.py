@@ -186,6 +186,10 @@ def cmd_move(
     extra_deg: int = 0,
 ) -> int:
     try:
+        if action in ("insert", "remove"):
+            cal = CalibrationStore(calibration_path).load_slot(slot)
+            _ = cal.effective_insert_angle if action == "insert" else cal.effective_remove_angle
+
         with BenchController(
             slot=slot,
             port=port,
@@ -692,6 +696,24 @@ def cmd_scenario(
     force: bool = False,
 ) -> int:
     try:
+        if action in ("tear", "partial", "glitch") or (
+            action == "ensure" and target_state.upper() in ("INSERTED", "REMOVED")
+        ):
+            cal = CalibrationStore(calibration_path).load_slot(slot)
+            if action == "partial":
+                _ = cal.effective_insert_angle
+            elif action == "tear":
+                _ = cal.effective_remove_angle
+            elif action == "glitch":
+                _ = cal.effective_remove_angle
+                _ = cal.effective_insert_angle
+            else:
+                _ = (
+                    cal.effective_insert_angle
+                    if target_state.upper() == "INSERTED"
+                    else cal.effective_remove_angle
+                )
+
         with BenchController(
             slot=slot,
             port=port,

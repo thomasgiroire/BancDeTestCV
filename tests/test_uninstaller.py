@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -116,7 +117,8 @@ class UninstallerUnitTests(unittest.TestCase):
     def test_cli_uninstall_json_and_dev_repo_protection(self) -> None:
         custom_bin_dir = self.base / "bin"
         custom_bin_dir.mkdir()
-        installed_bin = custom_bin_dir / "banc-cv"
+        exe_name = "banc-cv.exe" if sys.platform.startswith("win") else "banc-cv"
+        installed_bin = custom_bin_dir / exe_name
         installed_bin.write_text("#!/bin/sh\n", encoding="utf-8")
 
         custom_cal = self.base / "custom_calibration.json"
@@ -145,6 +147,7 @@ class UninstallerUnitTests(unittest.TestCase):
         # Le script `./banc-cv` du dépôt de développement ne doit jamais être supprimé
         self.assertTrue((REPO_ROOT / "banc-cv").exists())
 
+    @unittest.skipIf(os.name == "nt", "uninstall.sh est destiné aux environnements POSIX (macOS / Linux)")
     def test_uninstall_sh_script_removes_binary_and_calibration(self) -> None:
         script_path = REPO_ROOT / "packaging" / "uninstall.sh"
         self.assertTrue(script_path.exists())

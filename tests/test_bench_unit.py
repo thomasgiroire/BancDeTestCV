@@ -330,7 +330,7 @@ class PackagingAndCliIntegrationTests(unittest.TestCase):
         buf_hw = io.StringIO()
         with patch("banc_test.cli.BenchController", side_effect=fake_bench_hw_err):
             with redirect_stdout(buf_hw):
-                code_hw = cli.main(["remove", "--slot", "1", "--json"])
+                code_hw = cli.main(["remove", "--slot", "1", "--calibration", str(cal_file), "--json"])
         self.assertEqual(code_hw, cli.EXIT_HARDWARE_ERROR)
         err_hw = json.loads(buf_hw.getvalue())
         self.assertFalse(err_hw["ok"])

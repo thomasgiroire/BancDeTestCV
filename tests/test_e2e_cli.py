@@ -49,8 +49,12 @@ class E2ECliTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_e2e_without_calibration_returns_exit_not_calibrated(self) -> None:
+        # Même si aucun Arduino n'est branché (ou port invalide sur runner CI), l'erreur de calibration (3)
+        # doit être signalée en priorité avant toute tentative d'ouverture du port série.
         for cmd in ("insert", "remove", "tear", "partial", "glitch"):
-            res = _run_banc_cv([cmd, "--slot", "1", "--no-reader", "--calibration", str(self.missing_cal), "--json"])
+            res = _run_banc_cv(
+                [cmd, "--slot", "1", "--no-reader", "--port", "NON_EXISTENT_PORT", "--calibration", str(self.missing_cal), "--json"]
+            )
             self.assertEqual(res.returncode, 3, f"{cmd} stderr={res.stderr} stdout={res.stdout}")
             payload = json.loads(res.stdout)
             self.assertFalse(payload["ok"])
