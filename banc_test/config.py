@@ -236,6 +236,25 @@ class CalibrationStore:
             pass
         return False
 
+    def rename_slot(self, slot: int, name: str) -> str:
+        """Change (ou efface, avec "") le nom d'une fente déjà calibrée ; retourne l'ancien nom.
+
+        Ne touche à aucune autre donnée de la fente (angles, date de calibration, champs inconnus) et conserve la
+        version précédente dans `calibration.json.bak`. Lève FileNotFoundError / KeyError (comme `load_slot`) si la
+        fente n'a pas de calibration.
+        """
+        self.load_slot(slot)  # mêmes erreurs et mêmes messages que partout ailleurs
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        entry = raw[f"slot_{slot}"]
+        previous = str(entry.get("name") or "")
+        if name:
+            entry["name"] = name
+        else:
+            entry.pop("name", None)
+        self.backup()
+        self.path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return previous
+
     def save_slot(self, slot: int, calibration: SlotCalibration) -> None:
         raw: dict[str, Any] = {}
         if self.path.exists():

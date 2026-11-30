@@ -203,6 +203,11 @@ banc-cv rest --slot 1 --machine
 banc-cv sync --slot 1
 banc-cv sync --slot 1 --check       # diagnostic seul, exit 1 si désynchronisé
 
+# Nommer une fente déjà calibrée (ex : CV, CPS) sans refaire la calibration ni toucher au matériel
+# (le nom peut aussi être donné à la fin de `banc-cv calibrate`, ou avec `calibrate --name`)
+banc-cv name --slot 1 CV
+banc-cv name --slot 1 --clear       # supprime le nom
+
 # Attendre la présence réelle (sondage PC/SC non intrusif ; ne bouge JAMAIS le servo, n'ouvre pas l'UNO)
 # exit 0 = atteint, 1 = timeout, 2 = PC/SC / lecteur en erreur
 banc-cv wait-presence INSERTED --slot 1 --timeout-s 10 --poll-ms 50 --machine

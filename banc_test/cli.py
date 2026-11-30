@@ -917,6 +917,58 @@ def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str,
     return out
 
 
+def cmd_name(
+    slot: int,
+    name: Optional[str],
+    clear: bool,
+    calibration_path: Optional[str] = None,
+    as_json: bool = False,
+) -> int:
+    """Nomme (ou efface le nom d') une fente déjà calibrée : fichier de calibration seul, aucun matériel."""
+    from banc_test.calibration_runner import clean_slot_name
+
+    store = CalibrationStore(calibration_path)
+    new_name = "" if clear else clean_slot_name(name)
+    try:
+        previous = store.rename_slot(slot, new_name)
+    except Exception as exc:
+        code, err_type = _classify_exception(exc)
+        if as_json:
+            _emit_json(
+                {
+                    "ok": False,
+                    "action": "name",
+                    "slot": slot,
+                    "error": str(exc),
+                    "error_type": err_type,
+                    **_calibration_error_fields(exc, slot=slot, calibration_path=calibration_path),
+                    "ts_ms": _now_ms(),
+                    "exit_code": code,
+                }
+            )
+        else:
+            print(f"{ui.RED}ERREUR : {exc}{ui.RESET}", file=sys.stderr)
+        return code
+    if as_json:
+        _emit_json(
+            {
+                "ok": True,
+                "action": "name",
+                "slot": slot,
+                "name": new_name,
+                "previous_name": previous,
+                "calibration_path": str(store.path),
+                "ts_ms": _now_ms(),
+                "exit_code": EXIT_OK,
+            }
+        )
+    elif new_name:
+        print(f"Fente {slot} nommée « {new_name} »" + (f" (ancien nom : « {previous} »)." if previous else "."))
+    else:
+        print(f"Nom de la fente {slot} supprimé" + (f" (ancien nom : « {previous} »)." if previous else " (elle n'en avait pas)."))
+    return EXIT_OK
+
+
 def cmd_uno_state(
     action: str,
     port: Optional[str],
@@ -1338,6 +1390,8 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
     banc-cv abort
     banc-cv sync --slot 1            # aligne l'UNO sur la présence réelle PC/SC (sans mouvement)
     banc-cv sync --slot 1 --check    # diagnostic seul (exit 1 si désynchronisé)
+    banc-cv name --slot 1 CV         # nomme une fente déjà calibrée (CV, CPS…), sans servo ni lecteur
+    banc-cv name --slot 1 --clear    # supprime le nom
     banc-cv wait-presence INSERTED --slot 1 --timeout-s 5 --machine   # exit 0 atteint, 1 timeout, 2 PC/SC (servo non touché)
 
   Retour d'information (champs JSON additifs, ne changent jamais le code de sortie) :
@@ -1453,6 +1507,15 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="Diagnostic seul : ne rien écrire, code de sortie 1 et `in_sync:false` (sans champ `error`) si l'UNO est désynchronisé",
     )
+
+    p_name = sub.add_parser(
+        "name",
+        parents=[common],
+        help="Nommer (ex : CV, CPS) ou renommer une fente déjà calibrée, sans calibration ni matériel",
+    )
+    p_name.add_argument("name", nargs="?", default=None, help="Nom à donner à la fente (24 caractères au plus)")
+    p_name.add_argument("--slot", type=int, default=1, choices=[1, 2], help="Fente (défaut: 1)")
+    p_name.add_argument("--clear", action="store_true", help="Supprimer le nom de la fente")
 
     p_sess = sub.add_parser(
         "session",
@@ -1590,6 +1653,13 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
         if args.timeout_s < 0:
             parser.error("--timeout-s doit être positif")
         return cmd_wait_presence(args.state, args.slot, args.timeout_s, args.poll_ms, as_json=as_json)
+
+    if args.subcommand == "name":
+        from banc_test.calibration_runner import clean_slot_name
+
+        if args.clear == bool(clean_slot_name(args.name)):
+            parser.error("indiquer soit un nom (banc-cv name --slot 1 CV), soit --clear")
+        return cmd_name(args.slot, args.name, bool(args.clear), getattr(args, "calibration", None), as_json=as_json)
 
     if args.subcommand == "sync":
         return cmd_sync(args.slot, args.port, as_json=as_json, check_only=bool(args.check))

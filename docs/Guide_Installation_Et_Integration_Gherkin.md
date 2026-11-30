@@ -262,6 +262,7 @@ L'équipe logicielle du banc de test doit appeler `banc-cv` avec l'option **`--j
 | Garantir un état avant/après scénario (`After`) | `banc-cv ensure INSERTED --slot 1 --machine` | `< 10 ms` si déjà insérée |
 | Interroger / réinitialiser l'état théorique UNO R3 | `banc-cv state --machine` / `banc-cv reset-state --machine` | `< 10 ms` en session |
 | Resynchroniser l'état théorique sur la présence réelle (PC/SC), sans mouvement | `banc-cv sync --slot 1 --machine` (diagnostic : `--check`) ; en session : `{"cmd":"sync"}` (`"check":true` pour le diagnostic) | `< 50 ms` |
+| Nommer une fente déjà calibrée (CV, CPS…), sans servo ni lecteur | `banc-cv name --slot 1 CV --machine` (`--clear` pour supprimer) ; code `3` si la fente n'est pas calibrée | `< 50 ms` |
 | Attendre la présence réelle (`INSERTED` / `REMOVED`), sans bouger le servo | `banc-cv wait-presence INSERTED --slot 1 --timeout-s 10 --machine` (exit `0` atteint, `1` timeout, `2` PC/SC) ; en session : `{"cmd":"wait_presence","state":"INSERTED","timeout_ms":10000,"poll_ms":50}` (**bloque la boucle de session** pendant l'attente, plafonné à `60 000 ms`) | `≤ timeout` |
 | Arrachage relatif au contact (session uniquement) | `{"cmd":"tear","after_contact_ms":300}` | `~40–60 ms` + délai restant |
 | Retry d'insertion piloté par l'automate (`+1°`) | `banc-cv insert --slot 2 --machine --extra-deg 1` | `~3,5 s` (`~0,8 s` en session) |
