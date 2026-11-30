@@ -6,6 +6,14 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+## [0.6.1] - 2026-11-30
+
+### Modifié
+- **`banc-cv calibrate` choisit ou demande la fente à calibrer.** Sans `--slot`, il utilisait toujours la fente 2, ce qui piégeait un banc dont le servo pilote la fente 1 : l'assistant attendait une carte dans SR(2) et répondait « Carte non lisible » en boucle. Désormais, la fente est déduite quand c'est évident (un seul lecteur sur le poste) ; sinon l'assistant demande « Quelle fente calibrer ? » en indiquant, pour chaque fente, le lecteur, la présence d'une carte et l'état de calibration (une fente déjà vérifiée serait remplacée). Hors terminal interactif, la fente 2 reste utilisée, avec un avertissement.
+
+### Ajouté
+- À l'étape 2 de la calibration, si la carte n'est pas lisible dans la fente visée alors qu'une carte est détectée dans l'autre fente, l'assistant le signale et indique la commande à relancer (`banc-cv calibrate --slot N`). Après 3 échecs, il rappelle que Ctrl+C permet d'abandonner. L'étape 2 nomme maintenant le lecteur visé.
+
 ### Corrigé
 - **L'aide (`-h`) et les messages d'erreur de la CLI n'ont plus de couleur.** Python ≥ 3.14 colore l'aide d'`argparse` par défaut ; elle s'affichait en magenta, bleu et vert (76 séquences de couleur pour `banc-cv -h`). Toutes les sous-commandes sont concernées. Les couleurs de l'assistant de calibration et des messages d'état restent inchangées ; `--no-color` et `NO_COLOR` continuent de les couper.
 

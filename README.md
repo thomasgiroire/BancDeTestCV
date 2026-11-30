@@ -187,7 +187,8 @@ banc-cv status --machine
 # Flash du firmware Arduino embarqué (via arduino-cli, si nouvelle carte UNO R3)
 banc-cv flash-firmware
 
-# Assistant de calibration automatique (1 fois par banc)
+# Assistant de calibration automatique (1 fois par banc). Sans --slot, il déduit la fente si c'est évident
+# et sinon demande laquelle calibrer (carte présente / déjà calibrée affichés pour chaque fente).
 banc-cv calibrate --slot 1
 
 # Commandes unitaires en mode automate (--machine = --json --no-color --no-reader)

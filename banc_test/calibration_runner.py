@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import statistics
 import sys
 import time
@@ -95,6 +96,117 @@ def compute_timing_metrics(
         insert_ms=ins_ms,
         remove_fast_jitter_ms=jitter,
         samples=min(len(insert_samples), len(remove_normal_samples) + len(remove_fast_samples)) or total,
+    )
+
+
+LEGACY_DEFAULT_SLOT = 2  # fente utilisée sans option quand on ne peut pas poser la question (sortie non interactive)
+
+
+@dataclass(frozen=True)
+class SlotInfo:
+    """État d'une fente du lecteur, pour choisir laquelle calibrer."""
+
+    slot: int
+    reader: Optional[str]  # nom PC/SC, None si la fente n'existe pas sur ce poste
+    present: Optional[bool]  # carte présente dans la fente (None = inconnu)
+    calibrated: bool  # angles valides enregistrés dans calibration.json
+    verified: bool  # calibration validée sur cycles réels
+
+
+def describe_slots(
+    store: CalibrationStore,
+    slots: tuple[int, ...] = (1, 2),
+    reader_factory: Callable[[int], SmartCardReader] = lambda slot: SmartCardReader(slot=slot),
+) -> list[SlotInfo]:
+    """Nom du lecteur, présence de la carte (lecture PC/SC non intrusive) et état de calibration de chaque fente."""
+    try:
+        saved = store.load_all()
+    except (OSError, ValueError, KeyError):
+        saved = {}
+    infos: list[SlotInfo] = []
+    for slot in slots:
+        name: Optional[str] = None
+        present: Optional[bool] = None
+        try:
+            reader = reader_factory(slot)
+            name = str(reader.resolve(allow_positional_fallback=False))
+            present = bool(reader.is_card_present_strict())
+        except ReaderNotFoundError:
+            name = None
+        except Exception:  # PC/SC indisponible, lecture impossible : on ne sait pas, sans bloquer le choix
+            present = None
+        cal = saved.get(f"slot_{slot}")
+        infos.append(SlotInfo(slot, name, present, store.is_slot_ready(slot), bool(cal and cal.verified)))
+    return infos
+
+
+def format_slot_line(info: SlotInfo) -> str:
+    card = {True: "carte présente", False: "fente vide", None: "présence inconnue"}[info.present]
+    if info.verified:
+        cal = "déjà calibrée et vérifiée (la calibration serait remplacée)"
+    elif info.calibrated:
+        cal = "calibrée, non vérifiée"
+    else:
+        cal = "non calibrée"
+    return f"{info.reader or f'fente {info.slot} introuvable'} : {card}, {cal}"
+
+
+def resolve_slot_choice(
+    explicit: Optional[int],
+    infos: list[SlotInfo],
+    *,
+    interactive: bool,
+    ask: Callable[[list[SlotInfo]], Optional[int]],
+) -> tuple[Optional[int], str]:
+    """Choisit la fente à calibrer. Retourne (fente ou None si l'utilisateur renonce, message d'information).
+
+    Évident (aucune question) : `--slot` donné, ou une seule fente existe sur ce poste. Sinon on demande ;
+    hors terminal interactif on ne peut pas demander : fente 2 historique avec un avertissement.
+    """
+    if explicit is not None:
+        return explicit, ""
+    available = [i for i in infos if i.reader]
+    if len(available) == 1:
+        return available[0].slot, f"Une seule fente détectée ({available[0].reader}) : calibration de la fente {available[0].slot}."
+    if not interactive:
+        return LEGACY_DEFAULT_SLOT, (
+            f"AVERTISSEMENT : --slot non précisé et terminal non interactif : fente {LEGACY_DEFAULT_SLOT} par défaut. "
+            "Précisez --slot 1 ou --slot 2."
+        )
+    return ask(infos), ""
+
+
+def ask_slot(infos: list[SlotInfo], input_fn: Callable[[str], str] = input) -> Optional[int]:
+    """Demande quelle fente calibrer (1 ou 2). Retourne None si l'utilisateur renonce (q)."""
+    valid = {i.slot for i in infos if i.reader} or {i.slot for i in infos}
+    print(f"\n  {BOLD}Quelle fente calibrer ?{RESET} {DIM}(--slot n'est pas précisé){RESET}")
+    for info in infos:
+        print(f"    {info.slot}) {format_slot_line(info)}")
+    options = "/".join(str(s) for s in sorted(valid))
+    while True:
+        try:
+            answer = input_fn(f"  {YELLOW}▶{RESET} Fente à calibrer [{options}] (q pour quitter) : ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return None
+        if answer in ("q", "quit", "quitter", "exit"):
+            return None
+        if answer.isdigit() and int(answer) in valid:
+            return int(answer)
+        print(f"  {RED}✘ Réponse invalide : tapez {options} ou q.{RESET}")
+
+
+def other_slot_with_card_hint(slot: int, infos: list[SlotInfo]) -> Optional[str]:
+    """Indice quand la fente visée est vide mais qu'une carte est détectée dans une autre fente."""
+    target = next((i for i in infos if i.slot == slot), None)
+    if target is None or target.present:
+        return None
+    others = [i for i in infos if i.slot != slot and i.present]
+    if not others:
+        return None
+    other = others[0]
+    return (
+        f"Aucune carte dans {target.reader or f'la fente {slot}'}, mais une carte est détectée dans {other.reader}. "
+        f"Vouliez-vous calibrer cette fente ? Quittez (Ctrl+C) puis relancez : banc-cv calibrate --slot {other.slot}"
     )
 
 
@@ -409,7 +521,14 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--port", default=None, help="Port série Arduino (défaut: détection auto)")
     parser.add_argument("--calibration", default=None, help="Chemin du fichier calibration.json")
-    parser.add_argument("--slot", type=int, default=2, choices=[1, 2], help="Fente du lecteur (1 ou 2, défaut: 2)")
+    parser.add_argument(
+        "--slot",
+        type=int,
+        default=None,
+        choices=[1, 2],
+        help="Fente du lecteur à calibrer (1 ou 2). Sans option : déterminée automatiquement si c'est évident, "
+        "sinon demandée (hors terminal interactif : 2)",
+    )
     parser.add_argument("--start", type=int, default=90, help="Angle de repos carte insérée (défaut: 90)")
     parser.add_argument("--min-angle", type=int, default=MIN_SAFE_ANGLE, help="Angle min retrait (défaut: 10)")
     parser.add_argument("--max-angle", type=int, default=MAX_SAFE_ANGLE, help="Angle max insertion (défaut: 170)")
@@ -439,6 +558,19 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         print(f"{RED}ERREUR: Aucun port Arduino détecté.{RESET}", file=sys.stderr)
         return 1
 
+    store = CalibrationStore(args.calibration)
+    slot_infos = describe_slots(store)
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    slot, notice = resolve_slot_choice(args.slot, slot_infos, interactive=interactive, ask=ask_slot)
+    if slot is None:
+        print(f"{YELLOW}Calibration annulée : aucune fente choisie.{RESET}")
+        return 1
+    if notice.startswith("AVERTISSEMENT"):
+        print(f"{YELLOW}{notice}{RESET}", file=sys.stderr)
+    elif notice:
+        print(f"{DIM}{notice}{RESET}")
+    args.slot = slot
+
     reader = SmartCardReader(slot=args.slot)
     try:
         reader_name = reader.name
@@ -451,7 +583,6 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         f"{DIM}Arduino :{RESET} {port}    {DIM}Lecteur :{RESET} {reader_name}",
     )
 
-    store = CalibrationStore(args.calibration)
     insert_angle: Optional[int] = None
     remove_angle: Optional[int] = None
     safe_remove: Optional[int] = None
@@ -464,16 +595,23 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         f"\n  {YELLOW}▶{RESET} Étape 1 : Retirez la {BOLD}biellette{RESET} {DIM}(tige de liaison entre le bras et la carte){RESET} accrochée à la carte, puis appuyez sur {BOLD}[ENTRÉE]{RESET}..."
     )
 
+    failed_attempts = 0
     while True:
         wait_for_space_or_enter(
-            f"  {YELLOW}▶{RESET} Étape 2 : Insérez la carte à fond dans le lecteur, puis appuyez sur {BOLD}[ENTRÉE]{RESET}..."
+            f"  {YELLOW}▶{RESET} Étape 2 : Insérez la carte à fond dans le lecteur {BOLD}{reader_name}{RESET}, puis appuyez sur {BOLD}[ENTRÉE]{RESET}..."
         )
         init_state = reader.read_state()
         if init_state.readable:
             print(f"  {GREEN}✔ Carte détectée et lisible{RESET} {DIM}(ATR: {init_state.atr}){RESET}")
             break
+        failed_attempts += 1
         print(f"  {RED}✘ Carte non lisible sur {reader_name}. Vérifiez l'insertion (ou le réveil du lecteur) et réessayez.{RESET}")
+        hint = other_slot_with_card_hint(args.slot, describe_slots(store))
+        if hint:
+            print(f"  {YELLOW}➜ {hint}{RESET}")
         print(f"  {YELLOW}💡 Conseil : débranchez puis rebranchez le lecteur de carte USB (mise en veille ou blocage PC/SC possible).{RESET}")
+        if failed_attempts >= 3:
+            print(f"  {DIM}Pour abandonner : Ctrl+C.{RESET}")
 
     try:
         with ServoDriver(port=port) as servo:

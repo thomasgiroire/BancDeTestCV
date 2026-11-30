@@ -136,13 +136,19 @@ Les archives autonomes sont publiées sur **[GitHub Releases (`latest`)](https:/
 
 ### 3.3 Calibration mécanique initiale du banc (1 seule fois par banc)
 
-Chaque banc possède sa propre géométrie physique (position exacte de la biellette et du lecteur). Après l'installation, lancez l'assistant interactif sur la fente équipée :
+Chaque banc possède sa propre géométrie physique (position exacte de la biellette et du lecteur). Après l'installation, lancez l'assistant interactif :
+
+```bash
+banc-cv calibrate
+```
+
+Sans `--slot`, l'assistant détecte la fente quand c'est évident (un seul lecteur sur le poste) et **sinon vous demande laquelle calibrer**, en indiquant pour chaque fente si une carte y est présente et si elle est déjà calibrée (une fente déjà vérifiée serait remplacée). Si, à l'étape 2, la carte n'est pas lisible dans la fente visée alors qu'elle est détectée dans l'autre, l'assistant le signale et propose de relancer avec la bonne fente. Pour imposer la fente (obligatoire hors terminal interactif, sinon la fente 2 est utilisée avec un avertissement) :
 
 ```bash
 banc-cv calibrate --slot 1
-# ou pour la fente 2 :
-banc-cv calibrate --slot 2
 ```
+
+Remplacer `1` par `2` pour calibrer la seconde fente.
 
 Le fichier `calibration.json` est enregistré automatiquement dans un dossier persistant propre au banc (conservé lors des mises à jour du binaire `banc-cv`) :
 - **macOS** : `~/.config/banc-cv/calibration.json`
