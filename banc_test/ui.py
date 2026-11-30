@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import select
 import sys
@@ -21,6 +22,19 @@ YELLOW = "\033[33m"
 RED = "\033[31m"
 BLUE = "\033[34m"
 CLEAR_LINE = "\r\033[K"
+
+
+class PlainArgumentParser(argparse.ArgumentParser):
+    """`ArgumentParser` sans couleur : Python >= 3.14 colore l'aide (`-h`) et les erreurs par défaut.
+
+    Les sous-commandes créées par `add_subparsers()` héritent de cette classe. Sur Python < 3.14 le paramètre
+    `color` n'existe pas : il n'est passé que lorsqu'il est pris en charge.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        if sys.version_info >= (3, 14):
+            kwargs.setdefault("color", False)
+        super().__init__(*args, **kwargs)
 
 
 def init_console(no_color: bool = False) -> None:

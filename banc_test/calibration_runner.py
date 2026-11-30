@@ -19,6 +19,7 @@ from banc_test.hardware.servo import (
 )
 from banc_test.ui import (
     BOLD,
+    PlainArgumentParser,
     CLEAR_LINE,
     CYAN,
     DIM,
@@ -395,7 +396,7 @@ def find_reliable_insert_angle(
 
 
 def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = PlainArgumentParser(
         description=(
             "Calibration automatique du banc de test servo SG90 <-> lecteur de carte.\n\n"
             "Déroulement en 4 phases :\n"

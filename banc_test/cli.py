@@ -1191,7 +1191,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 def _main_impl(argv: Optional[list[str]] = None) -> int:
-    common = argparse.ArgumentParser(add_help=False)
+    common = ui.PlainArgumentParser(add_help=False)
     common.add_argument(
         "--json",
         action="store_true",
@@ -1276,7 +1276,7 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
 
   Astuce : utilisez `banc-cv <commande> -h` pour voir tous les paramètres d'une sous-commande."""
 
-    parser = argparse.ArgumentParser(
+    parser = ui.PlainArgumentParser(
         prog="banc-cv",
         description="CLI unifiée du Banc de Test Lecteur de Carte à Puce (SESAM-Vitale / CPS)",
         epilog=examples_epilog,

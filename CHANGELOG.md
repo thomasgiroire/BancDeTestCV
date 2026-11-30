@@ -6,6 +6,9 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+### Corrigé
+- **L'aide (`-h`) et les messages d'erreur de la CLI n'ont plus de couleur.** Python ≥ 3.14 colore l'aide d'`argparse` par défaut ; elle s'affichait en magenta, bleu et vert (76 séquences de couleur pour `banc-cv -h`). Toutes les sous-commandes sont concernées. Les couleurs de l'assistant de calibration et des messages d'état restent inchangées ; `--no-color` et `NO_COLOR` continuent de les couper.
+
 ## [0.6.0] - 2026-11-30
 
 ### Ajouté
