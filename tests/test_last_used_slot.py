@@ -110,5 +110,52 @@ class StateDisplayTests(unittest.TestCase):
         self.assertEqual([r["last_used"] for r in payload["angle_vs_calibration"]], [False, True])
 
 
+class SharedRenderingTests(unittest.TestCase):
+    """`status` et `state` partagent la lecture de l'UNO et l'affichage des fentes : mêmes lignes, mêmes données."""
+
+    def render(self, argv_head: list[str], *extra: str) -> tuple[list[str], dict]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "calibration.json"
+            store = CalibrationStore(path)
+            store.save_slot(1, cal("CV", 97))
+            store.save_slot(2, cal("CPS", 98))
+            store.mark_last_used(2)
+            servo = MagicMock()
+            servo.__enter__.return_value = servo
+            servo.port = "/dev/fake"
+            st = {"card": "REMOVED", "angle": 97, "pending": False, "attached": False, "uptime_ms": 5, "rest": 97}
+            servo.state.return_value = st
+            servo.status.return_value = st
+            servo.ping.return_value = True
+            out, js = io.StringIO(), io.StringIO()
+            with patch.object(cli, "ServoDriver", return_value=servo), patch.object(
+                cli, "list_all_readers", return_value=[]
+            ), contextlib.redirect_stdout(out):
+                cli.main([*argv_head, "--calibration", str(path), "--no-color", *extra])
+            with patch.object(cli, "ServoDriver", return_value=servo), patch.object(
+                cli, "list_all_readers", return_value=[]
+            ), contextlib.redirect_stdout(js):
+                cli.main([*argv_head, "--calibration", str(path), "--json", *extra])
+            return out.getvalue().splitlines(), json.loads(js.getvalue())
+
+    def test_same_calibration_lines_and_same_angle_data(self) -> None:
+        state_lines, state_json = self.render(["state"])
+        status_lines, status_json = self.render(["status"], "--no-reader")
+        pick = lambda lines: [l for l in lines if "Calibration slot_" in l or "⚠" in l or "ANGLE = " in l]  # noqa: E731
+        self.assertEqual(pick(state_lines), pick(status_lines))
+        self.assertEqual(state_json["angle_vs_calibration"], status_json["angle_vs_calibration"])
+        self.assertEqual(state_json["last_used_slot"], status_json["last_used_slot"])
+        self.assertEqual(state_json["firmware_rest_angle"], status_json["arduino"]["firmware_rest"])
+
+    def test_same_arduino_line_apart_from_the_ping(self) -> None:
+        state_lines, _ = self.render(["state"])
+        status_lines, _ = self.render(["status"], "--no-reader")
+        arduino = lambda lines: next(l for l in lines if "Arduino :" in l)  # noqa: E731
+        self.assertEqual(arduino(state_lines).replace("PING=OK, ", ""), arduino(status_lines).replace("PING=OK, ", ""))
+        self.assertIn("PING=OK", arduino(status_lines))
+        self.assertNotIn("PING", arduino(state_lines))
+        self.assertIn("PENDING=False", arduino(state_lines))
+
+
 if __name__ == "__main__":
     unittest.main()

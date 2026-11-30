@@ -7,7 +7,7 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 ## [Non publié]
 
 ### Modifié
-- **`banc-cv state` reprend la mise en page de `status`** (même encadré, mêmes lignes `Calibration slot_N (nom) : Retrait | Insertion | Repos | [vérifié] | Latences` pour les deux fentes, même rendu des avertissements d'angle, section commune), avec une **★ sur la dernière fente utilisée** et la mention « servo à ce repos ». La dernière fente utilisée est celle dont le repos est mémorisé dans l'UNO : elle est enregistrée à chaque retour au repos et à chaque calibration, dans un fichier voisin `calibration.json.last_slot` (jamais dans `calibration.json`). `status` marque aussi la fente d'une ★. JSON : `last_used_slot` (`state` et `status`) et `last_used` par fente dans `angle_vs_calibration`.
+- **`banc-cv state` reprend la mise en page de `status`** (même encadré, mêmes lignes `Calibration slot_N (nom) : Retrait | Insertion | Repos | [vérifié] | Latences` pour les deux fentes, même rendu des avertissements d'angle, section commune) ; `status` et `state` partagent désormais la lecture de l'UNO et l'affichage (la ligne `Arduino` de `status` indique aussi `PENDING`), avec une **★ sur la dernière fente utilisée** et la mention « servo à ce repos ». La dernière fente utilisée est celle dont le repos est mémorisé dans l'UNO : elle est enregistrée à chaque retour au repos et à chaque calibration, dans un fichier voisin `calibration.json.last_slot` (jamais dans `calibration.json`). `status` marque aussi la fente d'une ★. JSON : `last_used_slot` (`state` et `status`) et `last_used` par fente dans `angle_vs_calibration`.
 
 ## [0.7.0] - 2026-11-30
 

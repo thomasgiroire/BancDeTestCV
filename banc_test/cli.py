@@ -512,6 +512,35 @@ def cmd_endurance(
         return code
 
 
+def uno_info(servo_port: Any, st: dict[str, Any], pong: Optional[bool] = None) -> dict[str, Any]:
+    """Description de l'UNO R3 à partir d'une réponse STATE/STATUS : même structure pour `status` et `state`."""
+    info: dict[str, Any] = {"connected": True, "port": servo_port}
+    if pong is not None:
+        info["ping"] = pong
+    info.update(
+        angle=st.get("angle"),
+        attached=st.get("attached"),
+        theoretical_state=st.get("card", "UNKNOWN"),
+        pending=st.get("pending", False),
+        uptime_ms=st.get("uptime_ms"),
+        firmware_rest=st.get("rest"),
+    )
+    return info
+
+
+def print_uno_line(info: dict[str, Any]) -> None:
+    """Ligne « Arduino » commune à `status` et `state`."""
+    if info.get("connected"):
+        ping = f"PING={'OK' if info.get('ping') else 'KO'}, " if "ping" in info else ""
+        print(
+            f"  {ui.GREEN}●{ui.RESET} {ui.BOLD}Arduino :{ui.RESET} {info['port']} "
+            f"({ping}ANGLE={info.get('angle')}°, ATTACHED={info.get('attached')}, "
+            f"CARD={info.get('theoretical_state', 'UNKNOWN')}, PENDING={info.get('pending')})"
+        )
+    else:
+        print(f"  {ui.RED}●{ui.RESET} {ui.BOLD}Arduino :{ui.RESET} {info.get('error')}")
+
+
 def print_calibration_section(
     store: CalibrationStore,
     slots: dict[str, Any],
@@ -569,18 +598,7 @@ def cmd_status(
     try:
         with ServoDriver(port=port) as servo:
             pong = servo.ping()
-            st = servo.status()
-            arduino_info = {
-                "connected": True,
-                "port": servo.port,
-                "ping": pong,
-                "angle": st.get("angle"),
-                "attached": st.get("attached"),
-                "theoretical_state": st.get("card", "UNKNOWN"),
-                "pending": st.get("pending", False),
-                "uptime_ms": st.get("uptime_ms"),
-                "firmware_rest": st.get("rest"),
-            }
+            arduino_info = uno_info(servo.port, servo.status(), pong)
     except Exception as exc:
         arduino_info = {"connected": False, "port": port, "error": str(exc)}
 
@@ -642,15 +660,7 @@ def cmd_status(
         return EXIT_OK
 
     ui.print_box_header("🩺 ÉTAT DU BANC DE TEST LECTEUR DE CARTE")
-    if arduino_info.get("connected"):
-        print(
-            f"  {ui.GREEN}●{ui.RESET} {ui.BOLD}Arduino :{ui.RESET} {arduino_info['port']} "
-            f"(PING={'OK' if arduino_info.get('ping') else 'KO'}, "
-            f"ANGLE={arduino_info.get('angle')}°, ATTACHED={arduino_info.get('attached')}, "
-            f"CARD={arduino_info.get('theoretical_state', 'UNKNOWN')})"
-        )
-    else:
-        print(f"  {ui.RED}●{ui.RESET} {ui.BOLD}Arduino :{ui.RESET} {arduino_info.get('error')}")
+    print_uno_line(arduino_info)
 
     if no_reader:
         print(f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}PC/SC   :{ui.RESET} Ignoré (--no-reader, délégué au logiciel du banc)")
@@ -1005,24 +1015,24 @@ def cmd_uno_state(
     try:
         with ServoDriver(port=port) as servo:
             if action == "state":
-                st = servo.state()
+                info = uno_info(servo.port, servo.state())
                 cal_store = CalibrationStore(calibration_path)
                 try:
-                    reports = angle_report(st.get("card"), st.get("angle"), cal_store.load_all(), cal_store.last_used_slot())
+                    reports = angle_report(info["theoretical_state"], info["angle"], cal_store.load_all(), cal_store.last_used_slot())
                 except Exception:
                     reports = []
                 payload: dict[str, Any] = {
                     "ok": True,
                     "action": "state",
-                    "port": servo.port,
-                    "theoretical_state": st.get("card", "UNKNOWN"),
-                    "angle": st.get("angle"),
-                    "attached": st.get("attached"),
-                    "pending": st.get("pending", False),
-                    "uptime_ms": st.get("uptime_ms"),
+                    "port": info["port"],
+                    "theoretical_state": info["theoretical_state"],
+                    "angle": info["angle"],
+                    "attached": info["attached"],
+                    "pending": info["pending"],
+                    "uptime_ms": info["uptime_ms"],
                     "angle_vs_calibration": reports,
                     "last_used_slot": cal_store.last_used_slot(),
-                    "firmware_rest_angle": st.get("rest"),
+                    "firmware_rest_angle": info["firmware_rest"],
                     "ts_ms": _now_ms(),
                     "exit_code": EXIT_OK,
                 }
@@ -1030,19 +1040,15 @@ def cmd_uno_state(
                     _emit_json(payload)
                 else:
                     ui.print_box_header("🩺 ÉTAT DE L'UNO R3 (SERVO)")
-                    print(
-                        f"  {ui.GREEN}●{ui.RESET} {ui.BOLD}Arduino :{ui.RESET} {servo.port} "
-                        f"(ANGLE={payload['angle']}°, ATTACHED={payload['attached']}, "
-                        f"CARD={payload['theoretical_state']}, PENDING={payload['pending']})"
-                    )
+                    print_uno_line(info)
                     cal_slots = cal_store.load_all()
                     if cal_slots:
                         print_calibration_section(
-                            cal_store, cal_slots, reports, {"connected": True, "firmware_rest": st.get("rest")}
+                            cal_store, cal_slots, reports, info
                         )
                     else:
                         print(f"  {ui.YELLOW}●{ui.RESET} {ui.BOLD}Calibration :{ui.RESET} Aucun fichier ({cal_store.path})")
-                        print(f"  {ui.DIM}{firmware_rest_note(st.get('rest'))}{ui.RESET}")
+                        print(f"  {ui.DIM}{firmware_rest_note(info['firmware_rest'])}{ui.RESET}")
                     print()
                 return EXIT_OK
 
