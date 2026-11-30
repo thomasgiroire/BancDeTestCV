@@ -23,7 +23,7 @@ Vérifications effectuées sur la requête :
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -185,6 +185,30 @@ def http_get_json_bytes(url: str, timeout: float) -> bytes:
 Fetcher = Callable[[str, float], bytes]
 
 
+def detect_install_method(
+    *,
+    frozen: Optional[bool] = None,
+    prefix: Optional[str] = None,
+) -> str:
+    """Comment `banc-cv` est installé : `binary` (binaire autonome), `pipx` ou `pip` (venv, sources, pip)."""
+    if frozen if frozen is not None else bool(getattr(sys, "frozen", False)):
+        return "binary"
+    parts = Path(prefix if prefix is not None else sys.prefix).parts
+    if "pipx" in parts and "venvs" in parts:
+        return "pipx"
+    return "pip"
+
+
+def upgrade_command(method: str, latest_version: str) -> Optional[str]:
+    """Commande de mise à jour adaptée au mode d'installation (None pour le binaire : téléchargement manuel)."""
+    spec = f"git+https://github.com/{REPO_SLUG}@v{latest_version}"
+    if method == "pipx":
+        return f'pipx install --force "{spec}"'
+    if method == "pip":
+        return f'python -m pip install --upgrade "{spec}"'
+    return None
+
+
 @dataclass
 class UpdateStatus:
     """Résultat d'une vérification de version."""
@@ -193,6 +217,14 @@ class UpdateStatus:
     latest_version: str
     update_available: bool
     release_url: str
+    install_method: str = field(default_factory=detect_install_method)
+
+    @property
+    def upgrade_command(self) -> Optional[str]:
+        """Commande à lancer pour mettre à jour (None si à jour, ou binaire : téléchargement manuel)."""
+        if not self.update_available:
+            return None
+        return upgrade_command(self.install_method, self.latest_version)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -202,6 +234,8 @@ class UpdateStatus:
             "latest_version": self.latest_version,
             "update_available": self.update_available,
             "release_url": self.release_url,
+            "install_method": self.install_method,
+            "upgrade_command": self.upgrade_command,
         }
 
 
@@ -304,10 +338,12 @@ def _write_cache(path: Path, payload: dict[str, Any]) -> None:
 
 
 def format_notice(status: UpdateStatus) -> str:
-    return (
+    line = (
         f"Nouvelle version {status.latest_version} disponible (vous avez {status.current_version}) : "
         f"{RELEASES_PAGE_URL}"
     )
+    command = status.upgrade_command
+    return f"{line}\n  Mise à jour : {command}" if command else line
 
 
 def maybe_notify_update(

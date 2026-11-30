@@ -14,6 +14,8 @@ from banc_test.hardware.servo import ServoDriver, find_arduino_port
 
 DEFAULT_FQBN = "arduino:avr:uno"
 SKETCH_SUBPATH = Path("firmware") / "banc_test_servo" / "banc_test_servo.ino"
+# Emplacement dans le paquet Python (pip / pipx / wheel / dépôt) : banc_test/firmware/banc_test_servo/banc_test_servo.ino
+PACKAGE_SKETCH_PATH = Path(__file__).resolve().parent / SKETCH_SUBPATH
 
 
 class FirmwareError(RuntimeError):
@@ -21,8 +23,8 @@ class FirmwareError(RuntimeError):
 
 
 def get_bundled_firmware_path() -> Path:
-    """Localise `banc_test_servo.ino` (dans `_MEIPASS` PyInstaller, à côté du binaire ou dans le dépôt)."""
-    candidates: list[Path] = []
+    """Localise `banc_test_servo.ino` : dans le paquet Python (pip/pipx/wheel/dépôt), dans `_MEIPASS` (PyInstaller) ou à côté du binaire."""
+    candidates: list[Path] = [PACKAGE_SKETCH_PATH]
 
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
@@ -31,7 +33,6 @@ def get_bundled_firmware_path() -> Path:
     if getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent / SKETCH_SUBPATH)
 
-    candidates.append(Path(__file__).resolve().parent.parent / SKETCH_SUBPATH)
 
     for candidate in candidates:
         if candidate.exists():

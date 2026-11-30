@@ -97,7 +97,7 @@ Ce projet vise à automatiser l'insertion, le retrait, l'insertion partielle et 
 
 | Chemin | Rôle & Usage principal |
 | :--- | :--- |
-| [`firmware/banc_test_servo/banc_test_servo.ino`](../firmware/banc_test_servo/banc_test_servo.ino) | Firmware de production (9600 bauds, zéro `String` dynamique, état persisté en EEPROM via `EEPROM.update`). Supporte `MOVE`, `ANGLE`, `TEAR` (immédiat ou différé non-bloquant), `GLITCH`, `ABORT`, `REST`, `DETACH`, `STATUS`, `STATE`, `SET_STATE`, `RESET_STATE`, `PING` + auto-detach à `350 ms`. |
+| [`banc_test/firmware/banc_test_servo/banc_test_servo.ino`](../banc_test/firmware/banc_test_servo/banc_test_servo.ino) | Firmware de production (9600 bauds, zéro `String` dynamique, état persisté en EEPROM via `EEPROM.update`). Supporte `MOVE`, `ANGLE`, `TEAR` (immédiat ou différé non-bloquant), `GLITCH`, `ABORT`, `REST`, `DETACH`, `STATUS`, `STATE`, `SET_STATE`, `RESET_STATE`, `PING` + auto-detach à `350 ms`. |
 | [`firmware/calibration_joystick/calibration_joystick.ino`](../firmware/calibration_joystick/calibration_joystick.ino) | Firmware optionnel d'atelier pour piloter manuellement le SG90 avec un joystick `KY-023` (zone morte `380–640`, pas de `1°`, clic `SW` → `90°`). |
 | [`banc_test/hardware/servo.py`](../banc_test/hardware/servo.py) | Pilote série multi-OS (`COM*` Windows / `/dev/cu.*` macOS / `/dev/ttyACM*` Linux) avec auto-détection USB et commandes typées. |
 | [`banc_test/hardware/reader.py`](../banc_test/hardware/reader.py) | Pilote PC/SC (`pyscard`) multi-fentes avec lecture d'ATR et surcharge par variables d'environnement (`BANC_CV_READER_SLOT_1/2`). |

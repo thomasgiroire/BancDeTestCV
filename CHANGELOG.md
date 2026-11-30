@@ -6,6 +6,14 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+### Ajouté
+- **Installation Python avec `pipx` / `pip`**, alternative au binaire autonome non signé (que macOS peut refuser et qu'un EDR peut supprimer) : `pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z"`.
+- **Wheel Python** `banc_test_cv-X.Y.Z-py3-none-any.whl` publié avec chaque release (job de workflow dédié, contrôlé par `packaging/check_wheel.py` : firmware embarqué, commande `banc-cv` déclarée, version du tag).
+- `banc-cv update --check` et le rappel de version indiquent la **commande de mise à jour adaptée au mode d'installation** (`install_method` et `upgrade_command` en JSON : `pipx`, `pip` ou `binary`).
+
+### Corrigé
+- Le **firmware Arduino est embarqué dans le paquet Python** (`banc_test/firmware/banc_test_servo/banc_test_servo.ino`) : avec `pip` / `pipx`, `banc-cv flash-firmware` échouait (« Sketch firmware introuvable »). Le sketch a été déplacé depuis `firmware/banc_test_servo/` ; l'archive du binaire et son contenu ne changent pas.
+
 ### Modifié
 - Release : seules les **archives** des versions plus anciennes que les deux dernières sont retirées de GitHub. Les pages de release (notes de version) et les tags Git sont toujours conservés.
 - Release : le descriptif de chaque release GitHub est tiré de ce fichier (au lieu de la liste automatique des pull requests, vide pour des commits directs sur `main`).

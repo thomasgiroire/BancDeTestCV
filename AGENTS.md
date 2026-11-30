@@ -27,7 +27,7 @@ Règles du contrat à ne jamais casser en mineur/patch : codes de sortie `0` OK 
 3. Incrémenter : `python packaging/set_version.py X.Y.Z`.
 4. Commit : `chore(release): vX.Y.Z` (Conventional Commits, voir §5) sur `main`.
 5. Tag **annoté** `vX.Y.Z` sur ce commit, puis pousser le tag : `git tag -a vX.Y.Z -m "banc-cv X.Y.Z: <résumé>" && git push origin vX.Y.Z`.
-6. Le workflow `.github/workflows/release-binaries.yml` construit macOS arm64 et Windows x86_64 et crée la release GitHub.
+6. Le workflow `.github/workflows/release-binaries.yml` construit macOS arm64 et Windows x86_64, construit et contrôle le wheel Python (`packaging/check_wheel.py` : firmware embarqué, commande `banc-cv`, version du tag) et crée la release GitHub.
 
 **Le tag fait foi.** Sur un tag `v*`, le workflow exécute `packaging/set_version.py` avec le nom du tag **avant** le build : le binaire, `banc-cv --version` et le nom de l'archive portent la version du tag. Un tag qui n'est pas `vX.Y.Z` fait échouer le workflow à cette étape. Ne jamais publier un tag dont la version est inférieure ou égale à la dernière release.
 
@@ -40,7 +40,7 @@ Ne pas publier de tag ni modifier le workflow de release sans demande explicite 
 - **Réseau** : aucune requête hors `banc-cv update --check` et du rappel de version (`api.github.com`, HTTPS, sans redirection). **`--machine` ne fait jamais de réseau.** Aucun téléchargement ni remplacement de binaire sans commande explicite. La vérification TLS (certificat et nom d'hôte) ne se désactive jamais ; le repli sur `/etc/ssl/cert.pem` (macOS) et `BANC_CV_CA_BUNDLE` existent pour le binaire embarqué, sans sous-processus.
 - **Calibration** : `calibration.json` n'est jamais modifié ni supprimé par une mise à jour ou une installation (seul `banc-cv uninstall` la supprime).
 - **Matériel** : les tests n'utilisent que des doubles (`FakeServo`, lecteurs simulés), jamais le banc. Un agent ne lance pas de commande qui actionne le servo (`insert`, `remove`, `tear`, `partial`, `glitch`, `ensure`, `endurance`, `rest`) sans demande explicite. `sync --check`, `state` et `status` sont en lecture seule.
-- **Firmware** : toute nouvelle commande série doit se dégrader proprement sur un ancien firmware (erreur claire demandant `banc-cv flash-firmware`) et exige au minimum un incrément **mineur**.
+- **Firmware** : toute nouvelle commande série doit se dégrader proprement sur un ancien firmware (erreur claire demandant `banc-cv flash-firmware`) et exige au minimum un incrément **mineur**. Le sketch vit dans le paquet Python (`banc_test/firmware/banc_test_servo/banc_test_servo.ino`, déclaré en `package_data`) : ne pas le remettre hors du paquet, sinon `pip` / `pipx` perd `flash-firmware` (un test le vérifie).
 - **Tests** : aucun test ne touche le réseau (`tests/conftest.py` pose `BANC_CV_NO_UPDATE_CHECK=1`). Toute nouvelle fonctionnalité vient avec ses tests.
 
 ## 5. Commits et PR

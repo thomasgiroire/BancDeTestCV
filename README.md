@@ -78,6 +78,27 @@ Remove-Item $Zip, $Dir -Recurse -Force
 
 ---
 
+## 🐍 Installation Python avec `pipx` (alternative au binaire, sans signature)
+
+Le binaire autonome n'est **pas signé** (signature « ad hoc ») : macOS (Gatekeeper) peut le refuser et un antivirus / EDR peut le supprimer au premier lancement. L'installation Python n'a pas ce défaut : c'est du code Python dans un environnement isolé. Prérequis : Python ≥ 3.9 et [`pipx`](https://pipx.pypa.io) (`brew install pipx && pipx ensurepath`).
+
+```bash
+# Version précise (recommandé : reproductible) ; remplacer vX.Y.Z par une version publiée
+pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z"
+
+# Dernière version publiée (le tag est lu via l'API GitHub)
+TAG=$(curl -fsSL https://api.github.com/repos/thomasgiroire/BancDeTestCV/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@$TAG"
+
+# Ou le wheel joint à la release (aucun git requis ; remplacer X.Y.Z)
+pipx install --force https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc_test_cv-X.Y.Z-py3-none-any.whl
+```
+
+- **Mettre à jour** : `banc-cv update --check` indique la commande exacte à lancer (selon le mode d'installation : pipx, pip ou binaire) ; la calibration (`~/.config/banc-cv/`) est conservée.
+- **Désinstaller** : `pipx uninstall banc-test-cv` (puis, si besoin, supprimer `~/.config/banc-cv/`).
+- Le **firmware Arduino est embarqué dans le paquet** à partir de la version qui le précise dans le [changelog](CHANGELOG.md) : `banc-cv flash-firmware` fonctionne alors comme avec le binaire.
+- Les deux modes ne se mélangent pas bien : si `banc-cv` est déjà installé en binaire, le retirer (`~/.local/bin/banc-cv`) avant d'installer avec pipx.
+
 ## Architecture modulaire (`banc_test`)
 
 - `banc_test/hardware/` : Pilotes matériels isolés (`ServoDriver` série 9600 bauds multi-OS `COM*` / `/dev/cu.*`, `SmartCardReader` PC/SC auto-détecté ou configurable via `BANC_CV_READER_SLOT_1/2`).

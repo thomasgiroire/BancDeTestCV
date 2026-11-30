@@ -46,8 +46,8 @@ class BuildReleaseMainTests(unittest.TestCase):
         (root / "packaging").mkdir()
         for name in ("install.sh", "install.ps1", "uninstall.sh", "uninstall.ps1", "README_PACKAGE.md"):
             (root / "packaging" / name).write_text(f"stub {name}\n", encoding="utf-8")
-        (root / "firmware" / "banc_test_servo").mkdir(parents=True)
-        (root / "firmware" / "banc_test_servo" / "banc_test_servo.ino").write_text("// fw\n", encoding="utf-8")
+        (root / "banc_test" / "firmware" / "banc_test_servo").mkdir(parents=True)
+        (root / "banc_test" / "firmware" / "banc_test_servo" / "banc_test_servo.ino").write_text("// fw\n", encoding="utf-8")
         (root / "docs").mkdir()
         (root / "docs" / "Guide_Installation_Et_Integration_Gherkin.md").write_text("# guide\n", encoding="utf-8")
 

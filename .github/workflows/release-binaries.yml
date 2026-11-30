@@ -60,9 +60,44 @@ jobs:
           name: banc-cv-${{ matrix.name }}
           path: dist/banc-cv-*.zip
 
+  # Wheel Python pur (`pipx install <URL du .whl>`, `pip install`) : une alternative au binaire autonome, qui
+  # n'a besoin d'aucune signature. Il embarque le firmware Arduino ; check_wheel.py le vérifie avant publication.
+  wheel:
+    name: Build Python wheel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Même règle que pour les binaires : le tag poussé fait foi pour la version du wheel.
+      - name: Stamp version from the release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: python packaging/set_version.py "$REF_NAME"
+
+      - name: Build the wheel
+        run: python -m pip wheel . --no-deps -w dist-wheel
+
+      - name: Check the wheel (firmware, entry point, version)
+        run: |
+          VERSION="$(python packaging/set_version.py --show)"
+          python packaging/check_wheel.py dist-wheel/banc_test_cv-*-py3-none-any.whl --version "$VERSION"
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: banc-cv-wheel
+          path: dist-wheel/*.whl
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, wheel]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -92,7 +127,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*.zip
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/*.whl
           body_path: release-notes.md
 
       # On ne conserve les ARCHIVES que des deux dernières versions (fenêtre de rollback). Pour les versions

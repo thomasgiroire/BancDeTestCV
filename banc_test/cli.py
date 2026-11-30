@@ -1148,8 +1148,8 @@ def cmd_update(*, check: bool, machine_mode: bool, as_json: bool) -> int:
     if not check:
         return _fail(
             "Seule la vérification est disponible : lancez `banc-cv update --check`. "
-            "Pour mettre à jour, téléchargez la dernière version : "
-            "https://github.com/thomasgiroire/BancDeTestCV/releases/latest"
+            "Pour mettre à jour : `banc-cv update --check` indique la commande adaptée (pipx, pip) ou la page de "
+            "téléchargement : https://github.com/thomasgiroire/BancDeTestCV/releases/latest"
         )
     try:
         status = check_latest_version()
@@ -1163,7 +1163,11 @@ def cmd_update(*, check: bool, machine_mode: bool, as_json: bool) -> int:
     print(f"Version actuelle   : {status.current_version}")
     print(f"Version disponible : {status.latest_version}")
     if status.update_available:
-        print(f"{ui.YELLOW}Une nouvelle version est disponible.{ui.RESET} Notes et téléchargement : {status.release_url}")
+        print(f"{ui.YELLOW}Une nouvelle version est disponible.{ui.RESET} Notes de version : {status.release_url}")
+        if status.upgrade_command:
+            print(f"Mise à jour ({status.install_method}) : {status.upgrade_command}")
+        else:
+            print("Mise à jour : télécharger la nouvelle archive (banc-cv-macos-arm64.zip ou banc-cv-windows-x86_64.zip) sur la page ci-dessus, puis relancer install.sh / install.ps1.")
     else:
         print(f"{ui.GREEN}banc-cv est à jour.{ui.RESET}")
     return EXIT_OK

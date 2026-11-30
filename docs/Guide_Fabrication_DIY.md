@@ -149,7 +149,7 @@ Branchez le câble USB de l'UNO R3 et le câble USB du lecteur PC/SC à l'ordina
   banc-cv flash-firmware
   ```
 - **Méthode graphique avec Arduino IDE :**
-  Ouvrez [`firmware/banc_test_servo/banc_test_servo.ino`](../firmware/banc_test_servo/banc_test_servo.ino), sélectionnez la carte **Arduino Uno** et le port USB correspondant, puis cliquez sur **Téléverser**.
+  Ouvrez [`banc_test/firmware/banc_test_servo/banc_test_servo.ino`](../banc_test/firmware/banc_test_servo/banc_test_servo.ino), sélectionnez la carte **Arduino Uno** et le port USB correspondant, puis cliquez sur **Téléverser**.
 
 ### 5.3 Lancer la calibration automatique de votre banc (`1` seule fois)
 Chaque montage artisanal ayant ses propres millimètres d'écart, `banc-cv` inclut un assistant qui découvre tout seul les angles exacts d'insertion et de retrait en écoutant le lecteur PC/SC :

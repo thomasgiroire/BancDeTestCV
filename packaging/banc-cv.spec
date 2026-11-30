@@ -15,7 +15,7 @@ hiddenimports = (
 binaries = collect_dynamic_libs("smartcard")
 datas = [
     (
-        str(REPO_ROOT / "firmware" / "banc_test_servo" / "banc_test_servo.ino"),
+        str(REPO_ROOT / "banc_test" / "firmware" / "banc_test_servo" / "banc_test_servo.ino"),
         "firmware/banc_test_servo",
     ),
 ]

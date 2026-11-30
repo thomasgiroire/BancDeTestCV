@@ -102,7 +102,7 @@ def main() -> int:
     fw_dst = stage_dir / "firmware" / "banc_test_servo"
     fw_dst.mkdir(parents=True)
     shutil.copy2(
-        REPO_ROOT / "firmware" / "banc_test_servo" / "banc_test_servo.ino",
+        REPO_ROOT / "banc_test" / "firmware" / "banc_test_servo" / "banc_test_servo.ino",
         fw_dst / "banc_test_servo.ino",
     )
 

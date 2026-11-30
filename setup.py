@@ -14,6 +14,8 @@ setup(
     version=_MATCH.group(1),
     description="Architecture modulaire de pilotage du banc de test lecteur de carte à puce (SESAM-Vitale / CPS)",
     packages=find_packages(include=["banc_test", "banc_test.*"]),
+    # Le firmware Arduino est embarqué dans le paquet (pip / pipx / wheel) : `banc-cv flash-firmware` en a besoin.
+    package_data={"banc_test": ["firmware/banc_test_servo/*.ino"]},
     python_requires=">=3.9",
     install_requires=[
         "pyserial>=3.5",

@@ -157,6 +157,18 @@ Vérifiez enfin que tout est au vert :
 banc-cv status
 ```
 
+### 3.3 bis Alternative : installation Python avec `pipx` (sans binaire non signé)
+
+Le binaire autonome n'est pas signé : macOS (Gatekeeper) peut le refuser et un antivirus / EDR peut le supprimer au premier lancement. Avec Python ≥ 3.9 et [`pipx`](https://pipx.pypa.io), `banc-cv` s'installe comme un paquet Python dans un environnement isolé, sans binaire à signer :
+
+```bash
+pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z"    # vX.Y.Z = version publiée
+# ou, sans git, le wheel joint à la release :
+pipx install --force https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc_test_cv-X.Y.Z-py3-none-any.whl
+```
+
+La calibration est identique (`~/.config/banc-cv/calibration.json`) et la commande est la même (`banc-cv ...`). Désinstallation : `pipx uninstall banc-test-cv`. Le firmware Arduino est embarqué dans le paquet : `banc-cv flash-firmware` fonctionne comme avec le binaire (version précisée dans le changelog). Ne pas installer les deux modes sur le même poste (le binaire dans `~/.local/bin/banc-cv` masquerait l'autre).
+
 ### 3.4 Mettre à jour `banc-cv`
 
 `banc-cv` ne se met jamais à jour automatiquement et ne télécharge jamais de binaire : il **signale** seulement une nouvelle version.
@@ -169,6 +181,7 @@ banc-cv update --check --json   # JSON : current_version, latest_version, update
 - Code de sortie `0` que le poste soit à jour ou non (lire `update_available`) ; `1` si GitHub est injoignable ou répond de façon invalide. Les codes `0..3` du contrat restent inchangés.
 - **Rappel passif :** en terminal interactif uniquement, une ligne `Nouvelle version X disponible (vous avez Y) : <lien>` peut s'afficher après une commande, au plus une fois par 24 h (timeout 2 s, échec silencieux, cache `update_check.json` dans le dossier de configuration). `BANC_CV_NO_UPDATE_CHECK=1` la désactive.
 - **Aucune requête réseau en mode automate :** `--machine`, `BANC_CV_MACHINE=1`, `--json` ou sortie non interactive n'émettent jamais de rappel ; `banc-cv update --check --machine` est refusé (code `1`) sans aucun accès réseau. Les runners Gherkin / CI ne sont donc jamais ralentis ni bloqués.
+- **Commande de mise à jour adaptée :** `update --check` ajoute au JSON `install_method` (`pipx`, `pip` ou `binary`) et `upgrade_command` (la commande à lancer ; `null` pour le binaire ou si le poste est à jour). Le rappel passif affiche aussi cette commande quand elle existe.
 - **Pour mettre à jour :** téléchargez la dernière archive depuis [GitHub Releases](https://github.com/thomasgiroire/BancDeTestCV/releases/latest) et relancez `./install.sh` ou `.\install.ps1` : `calibration.json` est conservé (la calibration n'est jamais touchée par la vérification de version).
 
 ### 3.5 Désinstaller `banc-cv` d'un banc de test
