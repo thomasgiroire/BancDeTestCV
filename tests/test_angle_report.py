@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from banc_test.cli import angle_report
+from banc_test.cli import angle_report, firmware_rest_note
 from banc_test.config import SlotCalibration
 
 
@@ -43,6 +43,11 @@ class AngleReportTests(unittest.TestCase):
     def test_unknown_angle_or_no_calibration(self) -> None:
         self.assertEqual(angle_report("INSERTED", None, {"slot_1": cal()})[0]["warning"], None)
         self.assertEqual(angle_report("INSERTED", 90, {}), [])
+
+
+    def test_firmware_rest_note(self) -> None:
+        self.assertIn("repos mémorisé : 98°", firmware_rest_note(98))
+        self.assertIn("flash-firmware", firmware_rest_note(None))  # firmware ancien : pas de champ REST
 
 
 if __name__ == "__main__":

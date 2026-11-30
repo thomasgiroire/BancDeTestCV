@@ -308,6 +308,19 @@ class ServoDriver:
             raise ServoError(f"Erreur firmware sur RESET_STATE -> {resp}")
         return "UNKNOWN"
 
+    def set_rest_angle(self, angle: int) -> bool:
+        """Mémorise l'angle de repos dans l'UNO (EEPROM) : le servo y retourne à chaque démarrage de la carte.
+
+        Retourne False avec un firmware ancien (commande inconnue : reflasher avec `banc-cv flash-firmware`).
+        """
+        safe = clamp_safe_angle(angle)
+        resp = self.send_raw(f"SET_REST:{safe}")
+        if resp == "ERR:COMMANDE_INCONNUE":
+            return False
+        if resp.startswith("ERR:"):
+            raise ServoError(f"Erreur firmware sur SET_REST:{safe} -> {resp}")
+        return True
+
     def rest(self) -> int:
         """Place le servo en position neutre de repos (90°)."""
         return self.set_angle(REST_ANGLE)

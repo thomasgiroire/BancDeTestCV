@@ -211,6 +211,10 @@ class BenchController:
 
     def _move_to_rest(self, rest_angle: int = REST_ANGLE) -> int:
         safe_rest = clamp_safe_angle(rest_angle)
+        try:
+            self.servo.set_rest_angle(safe_rest)  # le servo y reviendra à chaque démarrage de l'UNO
+        except ServoError:
+            pass  # jamais bloquant : le mouvement demandé prime
         if safe_rest == REST_ANGLE:
             return self.servo.rest()
         return self.servo.set_angle(safe_rest)

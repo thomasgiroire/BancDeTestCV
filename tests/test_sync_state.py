@@ -20,6 +20,9 @@ from banc_test.session import run_session
 
 
 class _Servo:
+    def set_rest_angle(self, angle: int) -> bool:
+        return True
+
     """Double minimal de l'UNO R3 : état théorique + journal des écritures (aucun mouvement)."""
 
     def __init__(

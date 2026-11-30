@@ -23,6 +23,9 @@ from banc_test.session import run_session
 
 
 class FakeServo:
+    def set_rest_angle(self, angle: int) -> bool:
+        return True
+
     """Double de test du servomoteur SG90 enregistrant la séquence d'angles."""
 
     def __init__(self, port: str = "COM3") -> None:

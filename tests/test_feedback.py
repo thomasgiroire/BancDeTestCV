@@ -21,6 +21,9 @@ T0 = 1_700_000_000_000
 
 
 class _Servo:
+    def set_rest_angle(self, angle: int) -> bool:
+        return True
+
     def __init__(self, card: str = "REMOVED") -> None:
         self.port = "/dev/cu.fake"
         self.card = card

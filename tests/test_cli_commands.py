@@ -17,6 +17,9 @@ from banc_test.hardware.reader import CardState
 
 
 class _FakeServo:
+    def set_rest_angle(self, angle: int) -> bool:
+        return True
+
     def __init__(self) -> None:
         self.port = "/dev/cu.fake"
         self.angle = 90

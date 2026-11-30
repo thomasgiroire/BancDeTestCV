@@ -1005,6 +1005,8 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
                 time.sleep(args.settle)
                 servo.set_angle(calibrated_rest)
                 servo.set_card_state("INSERTED")
+                if verified:  # une calibration validée est toujours enregistrée : l'UNO reviendra à ce repos à chaque démarrage
+                    servo.set_rest_angle(calibrated_rest)
             else:
                 print(f"\n  {DIM}Retour position repos ({user_rest_angle}°)...{RESET}")
                 servo.set_angle(user_rest_angle)

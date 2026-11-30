@@ -37,6 +37,11 @@ const int     EEPROM_ADDR_VER   = 1;
 const int     EEPROM_ADDR_STATE = 2;
 const uint8_t EEPROM_MAGIC      = 0x42;
 const uint8_t EEPROM_VERSION    = 0x01;
+// Angle de repos mémorisé (SET_REST) : le servo y retourne à chaque démarrage de la carte (l'ouverture du
+// port série réinitialise l'UNO R3). Marqueur propre : l'état de la carte ci-dessus reste compatible.
+const int     EEPROM_ADDR_REST        = 3;
+const int     EEPROM_ADDR_REST_MARKER = 4;
+const uint8_t EEPROM_REST_MARKER      = 0xA5;
 
 enum CardState : uint8_t {
   CARD_UNKNOWN  = 0,
@@ -45,6 +50,7 @@ enum CardState : uint8_t {
   CARD_PARTIAL  = 3
 };
 
+int           restAngle          = REST_ANGLE;  // repos courant (EEPROM, sinon REST_ANGLE)
 int           angleActuel        = REST_ANGLE;
 bool          servoActif         = false;
 bool          enMouvement        = false;
@@ -89,6 +95,23 @@ void chargerEtatEeprom() {
     }
   }
   etatCarte = CARD_UNKNOWN;
+}
+
+void chargerRestEeprom() {
+  restAngle = REST_ANGLE;
+  if (EEPROM.read(EEPROM_ADDR_REST_MARKER) == EEPROM_REST_MARKER) {
+    int raw = EEPROM.read(EEPROM_ADDR_REST);
+    if (raw >= MIN_SAFE_ANGLE && raw <= MAX_SAFE_ANGLE) {
+      restAngle = raw;
+    }
+  }
+  angleActuel = restAngle;
+}
+
+void enregistrerRest(int angle) {
+  restAngle = angle;
+  EEPROM.update(EEPROM_ADDR_REST, (uint8_t)angle);
+  EEPROM.update(EEPROM_ADDR_REST_MARKER, EEPROM_REST_MARKER);
 }
 
 void enregistrerEtatCarte(CardState nouvelEtat) {
@@ -183,7 +206,9 @@ void imprimerStatus(const __FlashStringHelper* prefix) {
   Serial.print(F(",PENDING="));
   Serial.print(tearArme ? 1 : 0);
   Serial.print(F(",UPTIME_MS="));
-  Serial.println(millis());
+  Serial.print(millis());
+  Serial.print(F(",REST="));
+  Serial.println(restAngle);
 }
 
 void executerTearMaintenant(int cible, unsigned long tDebut) {
@@ -224,7 +249,7 @@ void traiterCommande(char* cmd) {
     enregistrerEtatCarte(CARD_REMOVED);
     Serial.println(F("OK:INT_OUT"));
   } else if (strcmp(cmd, "REST") == 0) {
-    deplacerDoucement(REST_ANGLE);
+    deplacerDoucement(restAngle);
     Serial.println(F("OK:REST"));
   } else if (strcmp(cmd, "DETACH") == 0) {
     detacherServo();
@@ -253,6 +278,15 @@ void traiterCommande(char* cmd) {
     enregistrerEtatCarte(st);
     Serial.print(F("OK:STATE:"));
     Serial.println(nomEtatCarte(etatCarte));
+  } else if (strncmp(cmd, "SET_REST:", 9) == 0) {
+    long ang = 0;
+    if (!parserEntierStrict(cmd + 9, ang) || ang < MIN_SAFE_ANGLE || ang > MAX_SAFE_ANGLE) {
+      Serial.println(F("ERR:ANGLE_INVALIDE"));
+      return;
+    }
+    enregistrerRest((int)ang);
+    Serial.print(F("OK:SET_REST:"));
+    Serial.println(restAngle);
   } else if (strncmp(cmd, "ANGLE:", 6) == 0) {
     long cible = 0;
     if (!parserEntierStrict(cmd + 6, cible)) {
@@ -326,7 +360,7 @@ void traiterCommande(char* cmd) {
     // GLITCH:<out_angle>:<hold_ms>:<in_angle>[:<rest_angle>]
     char* toks[5];
     size_t n = decouperTokens(cmd + 7, toks, 5);
-    long outAng = 0, holdMs = 0, inAng = 0, restAng = REST_ANGLE;
+    long outAng = 0, holdMs = 0, inAng = 0, restAng = restAngle;
     if (n < 3 ||
         !parserEntierStrict(toks[0], outAng) ||
         !parserEntierStrict(toks[1], holdMs) ||
@@ -370,16 +404,17 @@ void traiterCommande(char* cmd) {
 
 void setup() {
   chargerEtatEeprom();
+  chargerRestEeprom();
 
   Serial.begin(9600);
   attacherSiBesoin();
-  servoTest.write(REST_ANGLE);
-  angleActuel = REST_ANGLE;
+  servoTest.write(restAngle);
+  angleActuel = restAngle;
   dernierMouvementMs = millis();
 
   Serial.print(F("PRET (1 SERVO, CARD="));
   Serial.print(nomEtatCarte(etatCarte));
-  Serial.println(F("). Commandes: ANGLE, MOVE, TEAR, GLITCH, ABORT, REST, DETACH, STATUS, STATE, SET_STATE, RESET_STATE, PING"));
+  Serial.println(F("). Commandes: ANGLE, MOVE, TEAR, GLITCH, ABORT, REST, SET_REST, DETACH, STATUS, STATE, SET_STATE, RESET_STATE, PING"));
 }
 
 void loop() {

@@ -175,6 +175,9 @@ class AskAfterWrongCardTests(unittest.TestCase):
 
 
 class FakeServo:
+    def set_rest_angle(self, angle: int) -> bool:
+        return True
+
     """Servo simulé : mémorise l'angle ; `readable_from` simule la carte entraînée par la biellette."""
 
     def __init__(self) -> None:

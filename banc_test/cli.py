@@ -532,6 +532,7 @@ def cmd_status(
                 "theoretical_state": st.get("card", "UNKNOWN"),
                 "pending": st.get("pending", False),
                 "uptime_ms": st.get("uptime_ms"),
+                "firmware_rest": st.get("rest"),
             }
     except Exception as exc:
         arduino_info = {"connected": False, "port": port, "error": str(exc)}
@@ -675,7 +676,7 @@ def cmd_status(
             if r["warning"]:
                 print(f"  {ui.YELLOW}⚠ {r['slot']} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
         if arduino_info.get("connected"):
-            print(f"  {ui.DIM}ANGLE = dernier angle commandé au servo (pas une mesure) ; après un reset de l'UNO il revient à 90°, pas au repos calibré.{ui.RESET}")
+            print(f"  {ui.DIM}ANGLE = dernier angle commandé au servo (pas une mesure). {firmware_rest_note(arduino_info.get('firmware_rest'))}{ui.RESET}")
     print()
     return EXIT_OK
 
@@ -867,6 +868,16 @@ def cmd_scenario(
         return code
 
 
+def firmware_rest_note(rest: Any) -> str:
+    """Explique où repart le servo quand l'UNO redémarre (chaque ouverture du port série le réinitialise)."""
+    if isinstance(rest, int):
+        return f"Au démarrage de l'UNO, le servo repart au repos mémorisé : {rest}°."
+    return (
+        "Firmware ancien : au démarrage de l'UNO, le servo repart à 90° (pas au repos calibré), ce qui peut "
+        "déplacer la carte. Reflasher : `banc-cv flash-firmware`."
+    )
+
+
 def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str, Any]]:
     """Compare l'angle courant du servo à la calibration de chaque fente (repos, seuils).
 
@@ -919,6 +930,7 @@ def cmd_uno_state(
                     "pending": st.get("pending", False),
                     "uptime_ms": st.get("uptime_ms"),
                     "angle_vs_calibration": reports,
+                    "firmware_rest_angle": st.get("rest"),
                     "ts_ms": _now_ms(),
                     "exit_code": EXIT_OK,
                 }
@@ -930,7 +942,8 @@ def cmd_uno_state(
                         f"{ui.BOLD}{payload['theoretical_state']}{ui.RESET} "
                         f"(angle={payload['angle']}°, pending={payload['pending']})"
                     )
-                    print(f"  {ui.DIM}L'angle est le dernier angle commandé au servo, pas une mesure ; après un reset de l'UNO il revient à 90°.{ui.RESET}")
+                    print(f"  {ui.DIM}L'angle est le dernier angle commandé au servo, pas une mesure.{ui.RESET}")
+                    print(f"  {ui.DIM}{firmware_rest_note(st.get('rest'))}{ui.RESET}")
                     for r in reports:
                         mark = "au repos" if r["at_rest"] else f"repos calibré {r['rest_angle']}°"
                         if r["remove_angle"] is None or r["insert_angle"] is None:
