@@ -222,6 +222,7 @@ class CouplingResult:
     ok: bool
     stage: str  # "ok" | "retrait" (carte restée lisible au retrait) | "insertion" (non lisible après le retour)
     angle_checked: Optional[int] = None
+    restored_angle: Optional[int] = None  # angle où la carte est redevenue lisible (point de départ de la phase 1)
 
 
 def check_coupling(
@@ -232,6 +233,7 @@ def check_coupling(
     min_angle: int,
     settle: float,
     on_retracted: Callable[[], None] = lambda: None,
+    restore: Optional[Callable[[], Optional[int]]] = None,
     sleep: Optional[Callable[[float], None]] = None,
     insert_tries: int = 3,
 ) -> CouplingResult:
@@ -239,7 +241,11 @@ def check_coupling(
 
     1. Retrait franc jusqu'à `min_angle` : la carte doit devenir NON LISIBLE. Si elle reste lisible, la biellette
        n'entraîne pas cette carte (typiquement elle est fixée sur la carte de l'autre fente).
-    2. Retour à `start_angle` : la carte doit redevenir LISIBLE (l'insertion rend la carte lisible).
+    2. Insertion : la carte doit redevenir LISIBLE. Le retour à `start_angle` ne suffit pas : la carte a un jeu
+       mécanique (hystérésis), elle ne redevient lisible qu'en poussant au-delà du seuil d'insertion. `restore`
+       fait donc pousser doucement à partir de `start_angle` (en pratique `ensure_readable_start_angle`) et
+       retourne l'angle où le contact est retrouvé, ou None s'il reste introuvable. Sans `restore`, on relit
+       seulement à `start_angle` (`insert_tries` fois).
 
     `on_retracted` est appelé pendant le retrait, juste après la lecture (instantané des autres fentes : c'est à ce
     moment que la carte réellement entraînée est sortie).
@@ -254,10 +260,15 @@ def check_coupling(
         sleep(max(settle, 0.2))
         return CouplingResult(False, "retrait", min_angle)
     servo.move(start_angle, 10)
+    if restore is not None:
+        restored = restore()
+        if restored is None:
+            return CouplingResult(False, "insertion", start_angle)
+        return CouplingResult(True, "ok", start_angle, restored_angle=restored)
     for _ in range(max(1, insert_tries)):
         sleep(max(settle, 0.2))
         if reader.read_state().readable:
-            return CouplingResult(True, "ok", start_angle)
+            return CouplingResult(True, "ok", start_angle, restored_angle=start_angle)
     return CouplingResult(False, "insertion", start_angle)
 
 
@@ -323,14 +334,20 @@ def ask_after_wrong_card(
     print(f"    b) Réessayer sur {current_name} (fente {current_slot}) : l'assistant est relancé tel quel")
     print("    q) Quitter sans rien enregistrer")
     options = "/".join(choices)
+    # Le numéro de fente est accepté aussi : « 1 » = calibrer la fente 1, « 2 » = la fente 2.
+    by_slot = {str(current_slot): "retry"}
+    if other_slot is not None:
+        by_slot[str(other_slot)] = "other"
     while True:
         try:
-            answer = input_fn(f"  {YELLOW}▶{RESET} Votre choix [{options}] : ").strip().lower()
+            answer = input_fn(f"  {YELLOW}▶{RESET} Votre choix [{options}] (ou un numéro de fente) : ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return "quit"
         if answer in choices:
             return {"a": "other", "b": "retry", "q": "quit"}[answer]
-        print(f"  {RED}✘ Réponse invalide : tapez {', '.join(choices[:-1])} ou {choices[-1]}.{RESET}")
+        if answer in by_slot:
+            return by_slot[answer]
+        print(f"  {RED}✘ Réponse invalide : tapez {', '.join(choices[:-1])} ou {choices[-1]}, ou un numéro de fente.{RESET}")
 
 
 def argv_with_slot(argv: list[str], slot: int) -> list[str]:
@@ -822,9 +839,19 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
                 min_angle=args.min_angle,
                 settle=args.settle,
                 on_retracted=lambda: retracted_infos.extend(describe_slots(store)),
+                restore=lambda: ensure_readable_start_angle(
+                    servo,
+                    reader,
+                    start_angle=phase1_start,
+                    max_angle=args.max_angle,
+                    max_probe_offset=args.max_margin_in,
+                    settle=args.settle,
+                ),
             )
             coupling_failed = not coupling.ok
             if coupling.ok:
+                if coupling.restored_angle is not None:
+                    phase1_start = coupling.restored_angle  # la carte est de nouveau lisible à cet angle
                 print(f"  {GREEN}✔ Retrait → non lisible, insertion → lisible : la carte surveillée suit bien la biellette.{RESET}")
             elif coupling.stage == "retrait":
                 print(f"  {RED}✘ Au retrait franc ({args.min_angle}°) la carte de {reader_name} reste LISIBLE.{RESET}")
@@ -838,7 +865,10 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
                         f"{reader_name} (et non à celle de l'autre fente), puis relancez.{RESET}"
                     )
             else:
-                print(f"  {RED}✘ Après le retrait, la carte de {reader_name} ne redevient pas LISIBLE à l'insertion ({phase1_start}°).{RESET}")
+                print(
+                    f"  {RED}✘ Après le retrait, la carte de {reader_name} ne redevient pas LISIBLE à l'insertion "
+                    f"(poussée jusqu'à {min(args.max_angle, phase1_start + args.max_margin_in)}°).{RESET}"
+                )
                 print(f"  {YELLOW}💡 Vérifiez la goupille et la fixation de la biellette, poussez légèrement la carte, puis relancez.{RESET}")
 
             # Phase 1 : Seuil de retrait + placement en retrait franc

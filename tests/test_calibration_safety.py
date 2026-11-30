@@ -134,9 +134,17 @@ class AskAfterWrongCardTests(unittest.TestCase):
         self.assertEqual(self.ask(["  A "])[0], "other")
 
     def test_invalid_answers_are_repeated(self) -> None:
-        res, out = self.ask(["", "1", "x", "b"])
+        res, out = self.ask(["", "9", "x", "b"])
         self.assertEqual(res, "retry")
         self.assertEqual(out.count("Réponse invalide"), 3)
+
+    def test_the_slot_number_is_accepted_too(self) -> None:
+        """Capture d'écran : l'utilisateur a tapé « 1 » (la fente) au lieu de « a »."""
+        self.assertEqual(self.ask(["1"])[0], "other")  # autre fente = 1
+        self.assertEqual(self.ask(["2"])[0], "retry")  # fente courante = 2
+        res, out = self.ask(["1", "q"], other_slot=None)  # pas d'autre fente : « 1 » est refusé, puis on quitte
+        self.assertEqual(res, "quit")
+        self.assertIn("Réponse invalide", out)
 
     def test_without_another_slot_only_retry_and_quit_exist(self) -> None:
         res, out = self.ask(["a", "q"], other_slot=None)
@@ -204,6 +212,69 @@ class FakeReader:
             return CardState(False, "")
         readable = (self.servo.angle >= 60) if self.follows else True
         return CardState(readable, "3B AC" if readable else "")
+
+
+class HysteresisReader:
+    """Carte avec jeu mécanique, comme sur le vrai banc (seuils de la fente 1 : insertion 101°, retrait 89°) :
+    lisible dès que l'angle atteint le seuil d'insertion, illisible dès qu'il passe sous le seuil de retrait, et
+    entre les deux elle GARDE son état précédent."""
+
+    def __init__(self, servo: FakeServo, insert: int = 101, remove: int = 89, readable: bool = True) -> None:
+        self.servo, self.insert, self.remove, self.readable = servo, insert, remove, readable
+        self.name = "Doctolib SR(1)"
+
+    def read_state(self) -> CardState:
+        if self.servo.angle >= self.insert:
+            self.readable = True
+        elif self.servo.angle <= self.remove:
+            self.readable = False
+        return CardState(self.readable, "3B 75" if self.readable else "")
+
+
+class CouplingWithMechanicalPlayTests(unittest.TestCase):
+    """Défaut constaté en 0.6.2 : revenir à l'angle de départ (97°) après le retrait ne rend pas la carte lisible
+    (elle est dans la zone de jeu 89°-101°) : le contrôle signalait à tort un échec de l'insertion."""
+
+    def setUp(self) -> None:
+        p = patch.object(cr.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_old_behaviour_was_a_false_failure(self) -> None:
+        servo = FakeServo()
+        servo.angle = 97
+        reader = HysteresisReader(servo)
+        res = check_coupling(servo, reader, start_angle=97, min_angle=10, settle=0.0, sleep=lambda s: None)  # sans restore
+        self.assertFalse(res.ok)
+        self.assertEqual(res.stage, "insertion")  # faux échec : la carte était bien couplée
+
+    def test_pushing_gently_restores_the_contact_and_passes(self) -> None:
+        servo = FakeServo()
+        servo.angle = 97
+        reader = HysteresisReader(servo)
+        restore = lambda: cr.ensure_readable_start_angle(servo, reader, start_angle=97, max_angle=170, max_probe_offset=25, settle=0.0)
+        res = check_coupling(servo, reader, start_angle=97, min_angle=10, settle=0.0, restore=restore, sleep=lambda s: None)
+        self.assertTrue(res.ok)
+        self.assertEqual(res.restored_angle, 101)  # le contact revient au seuil d'insertion
+        self.assertGreaterEqual(servo.angle, 101)  # le servo est laissé là, carte lisible
+
+    def test_a_card_that_never_comes_back_fails_at_the_insertion(self) -> None:
+        servo = FakeServo()
+        servo.angle = 97
+        reader = HysteresisReader(servo, insert=300)  # seuil inatteignable : jamais lisible
+        restore = lambda: cr.ensure_readable_start_angle(servo, reader, start_angle=97, max_angle=170, max_probe_offset=25, settle=0.0)
+        res = check_coupling(servo, reader, start_angle=97, min_angle=10, settle=0.0, restore=restore, sleep=lambda s: None)
+        self.assertFalse(res.ok)
+        self.assertEqual(res.stage, "insertion")
+
+    def test_a_wrong_card_is_still_detected_with_the_restore(self) -> None:
+        servo = FakeServo()
+        servo.angle = 97
+        always_readable = FakeReader(servo, follows_servo=False)  # la carte surveillée ne suit pas la biellette
+        restore = MagicMock(return_value=97)
+        res = check_coupling(servo, always_readable, start_angle=97, min_angle=10, settle=0.0, restore=restore, sleep=lambda s: None)
+        self.assertEqual((res.ok, res.stage), (False, "retrait"))
+        restore.assert_not_called()  # pas d'insertion à restaurer : le retrait n'a même pas fonctionné
 
 
 class CheckCouplingTests(unittest.TestCase):
@@ -347,6 +418,37 @@ class RunCalibrationDoesNotDestroyDataTests(unittest.TestCase):
         self.run_cli(interactive=False, follows_servo=True, infos_sequence=seq)
         saved = json.loads(path.read_text(encoding="utf-8"))["slot_2"]
         self.assertFalse(saved["verified"])  # résultat partiel enregistré (comportement inchangé pour une fente vierge)
+
+
+class RunCalibrationCorrectCouplingTests(unittest.TestCase):
+    """Rejoue la capture d'écran : biellette sur la bonne carte, carte avec jeu mécanique (101° / 89°).
+
+    En 0.6.2 le contrôle revenait à 97° (zone de jeu) et déclarait à tort « ne redevient pas LISIBLE »."""
+
+    def test_good_coupling_with_mechanical_play_is_not_reported_as_a_failure(self) -> None:
+        servo = FakeServo()
+        out, err = io.StringIO(), io.StringIO()
+        sweep = MagicMock(return_value=(None, 10, ""))  # le balayage échoue : on ne teste que le contrôle
+        infos = [SlotInfo(1, "Doctolib SR(1)", True, True, True), SlotInfo(2, "Doctolib SR(2)", True, False, False)]
+        stdin = MagicMock()
+        stdin.isatty.return_value = False
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cr, "find_arduino_port", return_value="/dev/test"), patch.object(
+            cr, "ServoDriver", return_value=servo
+        ), patch.object(cr, "SmartCardReader", side_effect=lambda slot: HysteresisReader(servo)), patch.object(
+            cr, "describe_slots", return_value=infos
+        ), patch.object(cr, "wait_for_space_or_enter"), patch.object(cr, "print_mechanical_guide"), patch.object(
+            cr, "jog_rest_angle", return_value=97
+        ), patch.object(cr, "find_threshold_coarse_fine", sweep), patch.object(cr.time, "sleep"), patch.object(
+            sys, "stdin", stdin
+        ), redirect_stdout(out), redirect_stderr(err):
+            servo.angle = 97
+            code = cr.run_calibration_cli(["--slot", "1", "--calibration", str(Path(tmp) / "calibration.json")])
+        text = out.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("la carte surveillée suit bien la biellette", text)
+        self.assertNotIn("ne redevient pas LISIBLE", text)
+        sweep.assert_called_once()  # le balayage de la phase 1 a bien démarré
+        self.assertEqual(sweep.call_args.args[3], 101, "la phase 1 doit repartir de l'angle où le contact est retrouvé")
 
 
 if __name__ == "__main__":
