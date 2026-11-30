@@ -161,10 +161,25 @@ banc-cv status
 
 Le binaire autonome n'est pas signé : macOS (Gatekeeper) peut le refuser et un antivirus / EDR peut le supprimer au premier lancement. Avec Python ≥ 3.9 et [`pipx`](https://pipx.pypa.io), `banc-cv` s'installe comme un paquet Python dans un environnement isolé, sans binaire à signer :
 
+Chaque bloc ci-dessous fonctionne tel quel (en copier un seul). Dernière version publiée :
+
 ```bash
-pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z"    # vX.Y.Z = version publiée
-# ou, sans git, le wheel joint à la release :
-pipx install --force https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc_test_cv-X.Y.Z-py3-none-any.whl
+TAG=$(curl -fsSL https://api.github.com/repos/thomasgiroire/BancDeTestCV/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@$TAG"
+```
+
+Ou une version précise (changer `VERSION`), depuis git :
+
+```bash
+VERSION=0.6.0
+pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@v$VERSION"
+```
+
+Ou, sans git, depuis le wheel de la release :
+
+```bash
+VERSION=0.6.0
+pipx install --force "https://github.com/thomasgiroire/BancDeTestCV/releases/download/v$VERSION/banc_test_cv-$VERSION-py3-none-any.whl"
 ```
 
 La calibration est identique (`~/.config/banc-cv/calibration.json`) et la commande est la même (`banc-cv ...`). Désinstallation : `pipx uninstall banc-test-cv`. Le firmware Arduino est embarqué dans le paquet : `banc-cv flash-firmware` fonctionne comme avec le binaire (à partir de la 0.6.0 ; avant, il échouait avec pip / pipx). Ne pas installer les deux modes sur le même poste (le binaire dans `~/.local/bin/banc-cv` masquerait l'autre).

@@ -82,17 +82,30 @@ Remove-Item $Zip, $Dir -Recurse -Force
 
 Le binaire autonome n'est **pas signé** (signature « ad hoc ») : macOS (Gatekeeper) peut le refuser et un antivirus / EDR peut le supprimer au premier lancement. L'installation Python n'a pas ce défaut : c'est du code Python dans un environnement isolé. Prérequis : Python ≥ 3.9 et [`pipx`](https://pipx.pypa.io) (`brew install pipx && pipx ensurepath`).
 
-```bash
-# Version précise (recommandé : reproductible) ; remplacer vX.Y.Z par une version publiée
-pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z"
+**Choisir UNE des trois options** ; chaque bloc fonctionne tel quel (le copier seul).
 
-# Dernière version publiée (le tag est lu via l'API GitHub)
+**Option A : la dernière version publiée (recommandé)**
+
+```bash
 TAG=$(curl -fsSL https://api.github.com/repos/thomasgiroire/BancDeTestCV/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
 pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@$TAG"
-
-# Ou le wheel joint à la release (aucun git requis ; remplacer X.Y.Z)
-pipx install --force https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc_test_cv-X.Y.Z-py3-none-any.whl
 ```
+
+**Option B : une version précise (reproductible)** ; changer `VERSION` pour une version publiée ([liste](https://github.com/thomasgiroire/BancDeTestCV/releases))
+
+```bash
+VERSION=0.6.0
+pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@v$VERSION"
+```
+
+**Option C : le wheel joint à la release (sans git)**
+
+```bash
+VERSION=0.6.0
+pipx install --force "https://github.com/thomasgiroire/BancDeTestCV/releases/download/v$VERSION/banc_test_cv-$VERSION-py3-none-any.whl"
+```
+
+Vérification : `banc-cv --version`.
 
 - **Mettre à jour** : `banc-cv update --check` indique la commande exacte à lancer (selon le mode d'installation : pipx, pip ou binaire) ; la calibration (`~/.config/banc-cv/`) est conservée.
 - **Désinstaller** : `pipx uninstall banc-test-cv` (puis, si besoin, supprimer `~/.config/banc-cv/`).
@@ -156,8 +169,8 @@ Seules les **archives des deux dernières versions** sont conservées sur GitHub
 - **Revenir en arrière** : télécharger l'archive de la version précédente, avec son numéro dans le nom, et relancer son `install.sh` (la calibration est conservée). Cela ne marche que pour une version dont la page de release affiche encore ses archives ; au-delà, reconstruire depuis le tag (`git checkout vX.Y.Z`, puis `packaging/build_release.py`).
 
 ```bash
-# remplacer 0.5.0 par la version à restaurer (elle doit encore avoir ses archives sur https://github.com/thomasgiroire/BancDeTestCV/releases)
-curl -fsSL -o /tmp/banc-cv-macos.zip https://github.com/thomasgiroire/BancDeTestCV/releases/download/v0.5.0/banc-cv-0.5.0-macos-arm64.zip \
+VERSION=0.5.1   # version à restaurer : l'avant-dernière, seule autre version à garder ses archives (voir la page des releases)
+curl -fsSL -o /tmp/banc-cv-macos.zip "https://github.com/thomasgiroire/BancDeTestCV/releases/download/v$VERSION/banc-cv-$VERSION-macos-arm64.zip" \
   && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg && /tmp/banc-cv-pkg/banc-cv-*/install.sh && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
 ```
 
