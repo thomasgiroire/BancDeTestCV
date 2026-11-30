@@ -6,6 +6,9 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+### Modifié
+- **`banc-cv state` affiche les deux fentes de la même façon, avec une ★ sur la dernière fente utilisée** (`★ slot_1 (CV) : repos 97° (retrait ≤ 92°, insertion ≥ 104°) ; servo à ce repos`). La dernière fente utilisée est celle dont le repos est mémorisé dans l'UNO : elle est enregistrée à chaque retour au repos et à chaque calibration, dans un fichier voisin `calibration.json.last_slot` (jamais dans `calibration.json`). `status` marque aussi la fente d'une ★. JSON : `last_used_slot` (`state` et `status`) et `last_used` par fente dans `angle_vs_calibration`.
+
 ## [0.7.0] - 2026-11-30
 
 Nouveautés : repos mémorisé par le firmware (reflasher : `banc-cv flash-firmware`), nom de fente, avertissements d'angle.

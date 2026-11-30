@@ -176,6 +176,29 @@ class CalibrationStore:
     def exists(self) -> bool:
         return self.path.exists()
 
+    @property
+    def last_used_path(self) -> Path:
+        """Fichier voisin qui mémorise la dernière fente utilisée (jamais dans calibration.json)."""
+        return self.path.with_name(self.path.name + ".last_slot")
+
+    def mark_last_used(self, slot: int) -> None:
+        """Mémorise la dernière fente pilotée (best effort : une erreur d'écriture est ignorée)."""
+        try:
+            if self.last_used_slot() == slot:
+                return
+            self.last_used_path.parent.mkdir(parents=True, exist_ok=True)
+            self.last_used_path.write_text(f"{int(slot)}\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+
+    def last_used_slot(self) -> Optional[int]:
+        """Dernière fente pilotée, ou None si inconnue."""
+        try:
+            value = int(self.last_used_path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return None
+        return value if value in (1, 2) else None
+
     def is_slot_ready(self, slot: int) -> bool:
         """Retourne True si `calibration.json` existe et contient des angles valides pour `slot`."""
         try:

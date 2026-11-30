@@ -569,7 +569,7 @@ def cmd_status(
             presence_errors[sk] = f"{exc.__class__.__name__}: {exc}"[:160]
 
     angle_reports = (
-        angle_report(arduino_info.get("theoretical_state"), arduino_info.get("angle"), slots)
+        angle_report(arduino_info.get("theoretical_state"), arduino_info.get("angle"), slots, store.last_used_slot())
         if arduino_info.get("connected")
         else []
     )
@@ -588,6 +588,7 @@ def cmd_status(
                 "presence": presence,
                 "in_sync": presence_in_sync,
                 "angle_vs_calibration": angle_reports,
+                "last_used_slot": store.last_used_slot(),
                 **({"presence_errors": presence_errors} if presence_errors else {}),
             }
         )
@@ -668,7 +669,7 @@ def cmd_status(
             except ValueError:
                 ins_txt = "non calibré"
             print(
-                f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}Calibration {key}{f' ({cal.name})' if cal.name else ''} :{ui.RESET} "
+                f"  {ui.CYAN}{'★' if store.last_used_slot() == int(str(key).rsplit('_', 1)[-1]) else '●'}{ui.RESET} {ui.BOLD}Calibration {key}{f' ({cal.name})' if cal.name else ''} :{ui.RESET} "
                 f"Retrait={rem_txt} | "
                 f"Insertion={ins_txt} | Repos={cal.effective_rest_angle}° [{ver}]{timing_txt}"
             )
@@ -868,6 +869,10 @@ def cmd_scenario(
         return code
 
 
+def _slot_title(report: dict[str, Any]) -> str:
+    return f"{report['slot']} ({report['name']})" if report.get("name") else str(report["slot"])
+
+
 def _slot_label(report: dict[str, Any]) -> str:
     label = f"{report['slot']} ({report['name']})" if report.get("name") else str(report["slot"])
     return f"{label}, si la biellette est sur cette fente" if report.get("conditional") else label
@@ -883,7 +888,7 @@ def firmware_rest_note(rest: Any) -> str:
     )
 
 
-def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str, Any]]:
+def angle_report(card: Any, angle: Any, slots: dict[str, Any], last_used: Optional[int] = None) -> list[dict[str, Any]]:
     """Compare l'angle courant du servo à la calibration de chaque fente (repos, seuils).
 
     `angle` est le dernier angle COMMANDÉ au servo (le firmware ne le lit pas), pas une mesure. Après un
@@ -897,6 +902,7 @@ def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str,
         item: dict[str, Any] = {
             "slot": key,
             "name": cal.name,
+            "last_used": last_used is not None and key == f"slot_{last_used}",
             "rest_angle": rest,
             "insert_angle": cal.insert_angle,
             "remove_angle": cal.remove_angle,
@@ -979,8 +985,9 @@ def cmd_uno_state(
         with ServoDriver(port=port) as servo:
             if action == "state":
                 st = servo.state()
+                cal_store = CalibrationStore(calibration_path)
                 try:
-                    reports = angle_report(st.get("card"), st.get("angle"), CalibrationStore(calibration_path).load_all())
+                    reports = angle_report(st.get("card"), st.get("angle"), cal_store.load_all(), cal_store.last_used_slot())
                 except Exception:
                     reports = []
                 payload: dict[str, Any] = {
@@ -993,6 +1000,7 @@ def cmd_uno_state(
                     "pending": st.get("pending", False),
                     "uptime_ms": st.get("uptime_ms"),
                     "angle_vs_calibration": reports,
+                    "last_used_slot": cal_store.last_used_slot(),
                     "firmware_rest_angle": st.get("rest"),
                     "ts_ms": _now_ms(),
                     "exit_code": EXIT_OK,
@@ -1008,11 +1016,17 @@ def cmd_uno_state(
                     print(f"  {ui.DIM}L'angle est le dernier angle commandé au servo, pas une mesure.{ui.RESET}")
                     print(f"  {ui.DIM}{firmware_rest_note(st.get('rest'))}{ui.RESET}")
                     for r in reports:
-                        mark = "au repos" if r["at_rest"] else f"repos calibré {r['rest_angle']}°"
+                        star = "★" if r["last_used"] else " "
                         if r["remove_angle"] is None or r["insert_angle"] is None:
-                            print(f"  {_slot_label(r)} : non calibré (aucun seuil)")
+                            print(f"{star} {_slot_title(r)} : non calibré (aucun seuil)")
                         else:
-                            print(f"  {_slot_label(r)} : {mark} (retrait ≤ {r['remove_angle']}°, insertion ≥ {r['insert_angle']}°)")
+                            at = " ; servo à ce repos" if r["at_rest"] else ""
+                            print(
+                                f"{star} {_slot_title(r)} : "
+                                f"repos {r['rest_angle']}° (retrait ≤ {r['remove_angle']}°, insertion ≥ {r['insert_angle']}°){at}"
+                            )
+                    if any(r["last_used"] for r in reports):
+                        print(f"  {ui.DIM}★ = dernière fente utilisée (son repos est celui mémorisé dans l'UNO){ui.RESET}")
                         if r["warning"]:
                             print(f"  {ui.YELLOW}⚠ {_slot_label(r)} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
                 return EXIT_OK

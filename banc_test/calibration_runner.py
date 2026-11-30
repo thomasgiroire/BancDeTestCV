@@ -1117,6 +1117,7 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         print(f"  {YELLOW}{reason}{RESET}")
         print(f"  {DIM}Fichier inchangé : {store.path}{RESET}\n")
         return 0
+    store.mark_last_used(args.slot)  # calibrée = pilotée en dernier (son repos est mémorisé dans l'UNO)
     slot_name = choose_slot_name(args.name, previous.name if previous else "", interactive=interactive)
     store.save_slot(
         args.slot,

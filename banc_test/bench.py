@@ -215,6 +215,7 @@ class BenchController:
             self.servo.set_rest_angle(safe_rest)  # le servo y reviendra à chaque démarrage de l'UNO
         except ServoError:
             pass  # jamais bloquant : le mouvement demandé prime
+        self.store.mark_last_used(self.slot)  # c'est la fente dont le repos est mémorisé dans l'UNO
         if safe_rest == REST_ANGLE:
             return self.servo.rest()
         return self.servo.set_angle(safe_rest)

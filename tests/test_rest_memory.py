@@ -48,6 +48,8 @@ class BenchRestTests(unittest.TestCase):
         bench.servo = MagicMock()
         bench.servo.set_rest_angle.side_effect = set_rest_side_effect
         bench.servo.set_angle.return_value = 98
+        bench.slot = 2
+        bench.store = MagicMock()
         return bench
 
     def test_moving_to_rest_memorises_it_in_the_uno(self) -> None:
@@ -55,6 +57,11 @@ class BenchRestTests(unittest.TestCase):
         bench._move_to_rest(98)
         bench.servo.set_rest_angle.assert_called_once_with(98)
         bench.servo.set_angle.assert_called_once_with(98)
+
+    def test_moving_to_rest_marks_the_slot_as_last_used(self) -> None:
+        bench = self.make()
+        bench._move_to_rest(98)
+        bench.store.mark_last_used.assert_called_once_with(2)
 
     def test_memorisation_failure_never_blocks_the_movement(self) -> None:
         bench = self.make(ServoError("boom"))
