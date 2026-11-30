@@ -6,6 +6,9 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+### Modifié
+- **`banc-cv state` et `banc-cv status` situent l'angle du servo par rapport à la calibration.** L'`angle` affiché est le dernier angle *commandé* (le firmware ne le mesure pas) ; après un reset de l'UNO il revient à 90° (valeur du firmware), pas au repos calibré. Les deux commandes indiquent maintenant le repos calibré de chaque fente (`status` : `Repos=…°` sur la ligne de calibration) et **avertissent** quand l'angle est incompatible avec l'état théorique (INSERTED sous le seuil de retrait, ou REMOVED au-dessus du seuil d'insertion : la carte est alors probablement dans l'autre état), avec renvoi vers `banc-cv sync --check`. JSON : nouveau champ `angle_vs_calibration` (liste par fente : `rest_angle`, `at_rest`, `warning`) ; champs existants inchangés.
+
 ## [0.6.4] - 2026-11-30
 
 Correction du rappel de version : aucune nouvelle commande ni option.

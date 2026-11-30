@@ -1,0 +1,49 @@
+"""`state` / `status` : l'angle du servo est comparé à la calibration (repos, seuils)."""
+
+from __future__ import annotations
+
+import unittest
+
+from banc_test.cli import angle_report
+from banc_test.config import SlotCalibration
+
+
+def cal(insert=101, remove=89, rest=95) -> SlotCalibration:
+    return SlotCalibration(reader="r", insert_angle=insert, remove_angle=remove, rest_angle=rest, verified=True)
+
+
+class AngleReportTests(unittest.TestCase):
+    def test_reports_the_calibrated_rest_and_whether_the_servo_is_there(self) -> None:
+        [r] = angle_report("INSERTED", 90, {"slot_1": cal()})
+        self.assertEqual((r["slot"], r["rest_angle"], r["at_rest"], r["warning"]), ("slot_1", 95, False, None))
+        [r] = angle_report("INSERTED", 95, {"slot_1": cal()})
+        self.assertTrue(r["at_rest"])
+
+    def test_inserted_below_the_remove_threshold_warns(self) -> None:
+        [r] = angle_report("INSERTED", 89, {"slot_1": cal()})
+        self.assertIn("probablement sortie", r["warning"])
+        [r] = angle_report("INSERTED", 60, {"slot_1": cal()})
+        self.assertIn("probablement sortie", r["warning"])
+
+    def test_removed_above_the_insert_threshold_warns(self) -> None:
+        [r] = angle_report("REMOVED", 101, {"slot_1": cal()})
+        self.assertIn("probablement insérée", r["warning"])
+
+    def test_hysteresis_zone_never_warns(self) -> None:
+        for card in ("INSERTED", "REMOVED"):
+            for angle in (90, 95, 100):
+                [r] = angle_report(card, angle, {"slot_1": cal()})
+                self.assertIsNone(r["warning"], (card, angle))
+
+    def test_uncalibrated_slot_does_not_crash_or_warn(self) -> None:
+        [r] = angle_report("INSERTED", 50, {"slot_2": SlotCalibration(reader="r", insert_angle=None, remove_angle=None, verified=False)})
+        self.assertIsNone(r["warning"])
+        self.assertEqual(r["rest_angle"], 90)
+
+    def test_unknown_angle_or_no_calibration(self) -> None:
+        self.assertEqual(angle_report("INSERTED", None, {"slot_1": cal()})[0]["warning"], None)
+        self.assertEqual(angle_report("INSERTED", 90, {}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

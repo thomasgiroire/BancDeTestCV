@@ -567,6 +567,11 @@ def cmd_status(
             presence_in_sync[sk] = None
             presence_errors[sk] = f"{exc.__class__.__name__}: {exc}"[:160]
 
+    angle_reports = (
+        angle_report(arduino_info.get("theoretical_state"), arduino_info.get("angle"), slots)
+        if arduino_info.get("connected")
+        else []
+    )
     if as_json:
         _emit_json(
             {
@@ -581,6 +586,7 @@ def cmd_status(
                 "calibration": {k: v.to_dict() for k, v in slots.items()},
                 "presence": presence,
                 "in_sync": presence_in_sync,
+                "angle_vs_calibration": angle_reports,
                 **({"presence_errors": presence_errors} if presence_errors else {}),
             }
         )
@@ -663,8 +669,13 @@ def cmd_status(
             print(
                 f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}Calibration {key} :{ui.RESET} "
                 f"Retrait={rem_txt} | "
-                f"Insertion={ins_txt} [{ver}]{timing_txt}"
+                f"Insertion={ins_txt} | Repos={cal.effective_rest_angle}° [{ver}]{timing_txt}"
             )
+        for r in angle_reports:
+            if r["warning"]:
+                print(f"  {ui.YELLOW}⚠ {r['slot']} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
+        if arduino_info.get("connected"):
+            print(f"  {ui.DIM}ANGLE = dernier angle commandé au servo (pas une mesure) ; après un reset de l'UNO il revient à 90°, pas au repos calibré.{ui.RESET}")
     print()
     return EXIT_OK
 
@@ -856,15 +867,48 @@ def cmd_scenario(
         return code
 
 
+def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compare l'angle courant du servo à la calibration de chaque fente (repos, seuils).
+
+    `angle` est le dernier angle COMMANDÉ au servo (le firmware ne le lit pas), pas une mesure. Après un
+    reset de l'UNO il repart à 90° (valeur du firmware), pas au repos calibré. `warning` signale un angle
+    incompatible avec l'état théorique : INSERTED sous le seuil de retrait, ou REMOVED au-dessus du seuil
+    d'insertion (la carte serait alors dans l'autre état). Entre les deux, la carte garde son état.
+    """
+    out: list[dict[str, Any]] = []
+    for key, cal in slots.items():
+        rest = cal.effective_rest_angle
+        item: dict[str, Any] = {
+            "slot": key,
+            "rest_angle": rest,
+            "insert_angle": cal.insert_angle,
+            "remove_angle": cal.remove_angle,
+            "at_rest": isinstance(angle, int) and angle == rest,
+            "warning": None,
+        }
+        if isinstance(angle, int):
+            if card == "INSERTED" and cal.remove_angle is not None and angle <= cal.remove_angle:
+                item["warning"] = f"angle {angle}° <= seuil de retrait {cal.remove_angle}° : la carte est probablement sortie malgré l'état INSERTED"
+            elif card == "REMOVED" and cal.insert_angle is not None and angle >= cal.insert_angle:
+                item["warning"] = f"angle {angle}° >= seuil d'insertion {cal.insert_angle}° : la carte est probablement insérée malgré l'état REMOVED"
+        out.append(item)
+    return out
+
+
 def cmd_uno_state(
     action: str,
     port: Optional[str],
     as_json: bool = False,
+    calibration_path: Optional[str] = None,
 ) -> int:
     try:
         with ServoDriver(port=port) as servo:
             if action == "state":
                 st = servo.state()
+                try:
+                    reports = angle_report(st.get("card"), st.get("angle"), CalibrationStore(calibration_path).load_all())
+                except Exception:
+                    reports = []
                 payload: dict[str, Any] = {
                     "ok": True,
                     "action": "state",
@@ -874,6 +918,7 @@ def cmd_uno_state(
                     "attached": st.get("attached"),
                     "pending": st.get("pending", False),
                     "uptime_ms": st.get("uptime_ms"),
+                    "angle_vs_calibration": reports,
                     "ts_ms": _now_ms(),
                     "exit_code": EXIT_OK,
                 }
@@ -885,6 +930,15 @@ def cmd_uno_state(
                         f"{ui.BOLD}{payload['theoretical_state']}{ui.RESET} "
                         f"(angle={payload['angle']}°, pending={payload['pending']})"
                     )
+                    print(f"  {ui.DIM}L'angle est le dernier angle commandé au servo, pas une mesure ; après un reset de l'UNO il revient à 90°.{ui.RESET}")
+                    for r in reports:
+                        mark = "au repos" if r["at_rest"] else f"repos calibré {r['rest_angle']}°"
+                        if r["remove_angle"] is None or r["insert_angle"] is None:
+                            print(f"  {r['slot']} : non calibré (aucun seuil)")
+                        else:
+                            print(f"  {r['slot']} : {mark} (retrait ≤ {r['remove_angle']}°, insertion ≥ {r['insert_angle']}°)")
+                        if r["warning"]:
+                            print(f"  {ui.YELLOW}⚠ {r['slot']} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
                 return EXIT_OK
 
             if action == "reset-state":
@@ -1517,7 +1571,7 @@ def _main_impl(argv: Optional[list[str]] = None) -> int:
         return cmd_sync(args.slot, args.port, as_json=as_json, check_only=bool(args.check))
 
     if args.subcommand in ("state", "reset-state", "abort"):
-        return cmd_uno_state(args.subcommand, args.port, as_json=as_json)
+        return cmd_uno_state(args.subcommand, args.port, as_json=as_json, calibration_path=getattr(args, "calibration", None))
 
     if args.subcommand in ("tear", "partial", "glitch", "ensure"):
         no_reader = bool(getattr(args, "no_reader", False) or machine_mode or _env_flag_true("BANC_CV_NO_READER"))
