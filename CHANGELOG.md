@@ -1,0 +1,48 @@
+# Changelog
+
+Toutes les évolutions notables de `banc-cv`. Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnage [SemVer](https://semver.org/lang/fr/) (voir `AGENTS.md`).
+
+Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de la release GitHub correspondante (`packaging/release_notes.py`). **Avant d'incrémenter la version, ajouter ici la section de la nouvelle version** (un test échoue sinon).
+
+## [Non publié]
+
+### Modifié
+- Release : seules les **archives** des versions plus anciennes que les deux dernières sont retirées de GitHub. Les pages de release (notes de version) et les tags Git sont toujours conservés.
+- Release : le descriptif de chaque release GitHub est tiré de ce fichier (au lieu de la liste automatique des pull requests, vide pour des commits directs sur `main`).
+
+## [0.5.1] - 2026-11-30
+
+### Corrigé
+- `banc-cv update --check` et le rappel automatique de nouvelle version **fonctionnent maintenant dans le binaire autonome**. Ils échouaient en `CERTIFICATE_VERIFY_FAILED` : le Python embarqué n'a aucun certificat racine. Le bundle système de macOS (`/etc/ssl/cert.pem`) est chargé quand le magasin est vide ; la vérification du certificat et du nom d'hôte reste toujours stricte.
+- `BANC_CV_CA_BUNDLE=<fichier.pem>` ajoute une autorité de certification (proxy TLS d'entreprise). Un échec de certificat indique désormais quoi faire.
+
+## [0.5.0] - 2026-11-30
+
+### Ajouté
+- **Retour d'information pour les automates** : les résultats d'`insert`, `remove`, `ensure` (et `tear`, `partial`, `glitch`, `rest` sur demande) contiennent `present`, `present_checked` et `presence_matches`, lus sur PC/SC sans toucher à la carte. En ligne de commande isolée la lecture est active par défaut pour `insert`, `remove` et `ensure` (+0,3 s) ; **en session NDJSON elle est désactivée par défaut** (`"check_presence": true` pour l'obtenir) afin de ne pas retarder les réponses. La présence ne change jamais un code de sortie.
+- **Présence et `in_sync`** dans l'événement `ready` de la session et dans `status --machine` / `--json`, avec un indice de correction si l'UNO est désynchronisé.
+- **Dates d'événement** : `started_ts_ms`, `contact_ts_ms`, `loss_ts_ms` (estimations tirées de la calibration), pour recouper le banc avec les journaux du logiciel testé.
+- **`banc-cv wait-presence INSERTED|REMOVED`** (CLI et session `wait_presence`) : attend la présence réelle, sans jamais bouger le servo (codes 0 atteint, 1 délai dépassé, 2 erreur PC/SC).
+- **`tear` avec `after_contact_ms`** (session) : arrachage armé par rapport au dernier contact estimé.
+- **Archives sans version** `banc-cv-macos-arm64.zip` et `banc-cv-windows-x86_64.zip` publiées avec chaque release : les liens « dernière version » de la documentation ne dépendent plus du numéro de version.
+- `AGENTS.md` : règles de versionnage, de publication et garde-fous du projet.
+
+### Modifié
+- Version à source unique (`banc_test/__init__.py`) ; le workflow de release fixe la version à partir du tag poussé.
+- Release : seules les deux dernières versions conservent leurs archives sur GitHub (fenêtre de rollback).
+
+## [0.4.0] - 2026-11-29
+
+### Ajouté
+- **`banc-cv sync`** (et `{"cmd":"sync"}` en session) : réaligne l'état théorique de l'UNO R3 sur la présence réelle de la carte (PC/SC), sans mouvement du servo. `--check` pour un diagnostic seul (code 1 si désynchronisé).
+- **`banc-cv update --check`** et un **rappel discret** de nouvelle version, au plus une fois par 24 h, uniquement en terminal interactif, jamais en `--machine` / `--json` (`BANC_CV_NO_UPDATE_CHECK=1` pour le couper). Aucune mise à jour automatique : le binaire n'est jamais téléchargé ni remplacé.
+
+### Modifié
+- Version à source unique et incrément à 0.4.0.
+
+## [0.3.0] - 2026-11-29
+
+### Ajouté
+- Première version publique : pilotage d'un lecteur de carte à puce bi-fente PC/SC avec un Arduino UNO R3 et un servomoteur SG90 (`insert`, `remove`, `tear`, `partial`, `glitch`, `ensure`, `rest`, `session` NDJSON, `endurance`, `status`, `monitor`, `calibrate`, `flash-firmware`, `uninstall`).
+- Binaires autonomes macOS (Apple Silicon) et Windows (x86_64), sans Python requis, avec le firmware Arduino embarqué.
+- Contrat automate : sortie JSON (`--json` / `--machine`) et codes de sortie `0`..`3`.

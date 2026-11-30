@@ -119,7 +119,8 @@ Un workflow CI GitHub Actions ([`.github/workflows/release-binaries.yml`](.githu
 La version a une **source unique** : `banc_test/__init__.py` (`setup.py` la lit). Pour publier :
 
 ```bash
-python packaging/set_version.py 0.5.0     # incrémente banc_test/__init__.py (X.Y.Z, tag vX.Y.Z accepté)
+# 1. décrire la version dans CHANGELOG.md (section `## [Non publié]` -> `## [0.5.0] - AAAA-MM-JJ`) : elle devient le descriptif de la release
+python packaging/set_version.py 0.5.0     # 2. incrémente banc_test/__init__.py (X.Y.Z, tag vX.Y.Z accepté)
 git commit -am "chore(release): v0.5.0"   # + PR / merge sur main
 git tag v0.5.0 && git push origin v0.5.0  # déclenche le workflow de release
 ```

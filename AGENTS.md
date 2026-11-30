@@ -23,10 +23,11 @@ Règles du contrat à ne jamais casser en mineur/patch : codes de sortie `0` OK 
 ## 3. Publier une version
 
 1. S'assurer que la suite passe : `python -m pytest tests -q` (le CI lance `python -m unittest discover -s tests`).
-2. Incrémenter : `python packaging/set_version.py X.Y.Z`.
-3. Commit : `chore(release): vX.Y.Z` (Conventional Commits, voir §5) sur `main`.
-4. Tag **annoté** `vX.Y.Z` sur ce commit, puis pousser le tag : `git tag -a vX.Y.Z -m "banc-cv X.Y.Z: <résumé>" && git push origin vX.Y.Z`.
-5. Le workflow `.github/workflows/release-binaries.yml` construit macOS arm64 et Windows x86_64 et crée la release GitHub.
+2. **Décrire la version dans `CHANGELOG.md`** : renommer la section `## [Non publié]` en `## [X.Y.Z] - AAAA-MM-JJ` (et en rouvrir une `## [Non publié]` vide au-dessus). Ce texte devient le descriptif de la release GitHub (`packaging/release_notes.py`) ; un test échoue si la version courante n'a pas de section. Ne pas compter sur la liste automatique de GitHub : elle ne recense que les pull requests, donc rien pour des commits directs sur `main`.
+3. Incrémenter : `python packaging/set_version.py X.Y.Z`.
+4. Commit : `chore(release): vX.Y.Z` (Conventional Commits, voir §5) sur `main`.
+5. Tag **annoté** `vX.Y.Z` sur ce commit, puis pousser le tag : `git tag -a vX.Y.Z -m "banc-cv X.Y.Z: <résumé>" && git push origin vX.Y.Z`.
+6. Le workflow `.github/workflows/release-binaries.yml` construit macOS arm64 et Windows x86_64 et crée la release GitHub.
 
 **Le tag fait foi.** Sur un tag `v*`, le workflow exécute `packaging/set_version.py` avec le nom du tag **avant** le build : le binaire, `banc-cv --version` et le nom de l'archive portent la version du tag. Un tag qui n'est pas `vX.Y.Z` fait échouer le workflow à cette étape. Ne jamais publier un tag dont la version est inférieure ou égale à la dernière release.
 
