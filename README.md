@@ -126,13 +126,16 @@ git tag v0.5.0 && git push origin v0.5.0  # déclenche le workflow de release
 
 Le tag poussé **fait foi** : le workflow exécute `packaging/set_version.py` sur le nom du tag avant le build, donc le binaire, `banc-cv --version` et le nom de l'archive portent toujours la version du tag, même si le commit n'a pas été incrémenté. Un tag qui n'est pas de la forme `vX.Y.Z` (pré-release comprise) fait échouer le workflow dès cette étape.
 
-### Revenir à la version précédente (rollback)
+### Revenir à la version précédente (rollback) et voir ce qui a changé
 
-GitHub ne conserve que les **deux dernières versions** (le workflow supprime les releases plus anciennes après chaque publication ; les tags Git restent). Pour revenir en arrière, télécharger l'archive de la version précédente, avec son numéro dans le nom, et relancer son `install.sh` (la calibration est conservée) :
+Seules les **archives des deux dernières versions** sont conservées sur GitHub (après chaque publication, le workflow retire les archives des versions plus anciennes). Les **pages de release restent toutes consultables**, avec leurs notes de version, et les tags Git aussi.
+
+- **Voir ce qui a changé** : la liste des versions et leurs notes est sur <https://github.com/thomasgiroire/BancDeTestCV/releases>. Pour comparer deux versions : `https://github.com/thomasgiroire/BancDeTestCV/compare/v0.5.0...v0.5.1` (commits et fichiers modifiés). En local : `git log v0.5.0..v0.5.1 --oneline`.
+- **Revenir en arrière** : télécharger l'archive de la version précédente, avec son numéro dans le nom, et relancer son `install.sh` (la calibration est conservée). Cela ne marche que pour une version dont la page de release affiche encore ses archives ; au-delà, reconstruire depuis le tag (`git checkout vX.Y.Z`, puis `packaging/build_release.py`).
 
 ```bash
-# remplacer 0.4.0 par la version à restaurer (visible sur https://github.com/thomasgiroire/BancDeTestCV/releases)
-curl -fsSL -o /tmp/banc-cv-macos.zip https://github.com/thomasgiroire/BancDeTestCV/releases/download/v0.4.0/banc-cv-0.4.0-macos-arm64.zip \
+# remplacer 0.5.0 par la version à restaurer (elle doit encore avoir ses archives sur https://github.com/thomasgiroire/BancDeTestCV/releases)
+curl -fsSL -o /tmp/banc-cv-macos.zip https://github.com/thomasgiroire/BancDeTestCV/releases/download/v0.5.0/banc-cv-0.5.0-macos-arm64.zip \
   && unzip -qo /tmp/banc-cv-macos.zip -d /tmp/banc-cv-pkg && /tmp/banc-cv-pkg/banc-cv-*/install.sh && rm -rf /tmp/banc-cv-macos.zip /tmp/banc-cv-pkg
 ```
 

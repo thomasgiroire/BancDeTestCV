@@ -84,10 +84,11 @@ jobs:
           files: artifacts/**/*.zip
           generate_release_notes: true
 
-      # On ne conserve que les deux dernières versions (fenêtre de rollback). Supprime les releases
-      # plus anciennes (leurs archives), pas les tags Git. Jamais la release qui vient d'être publiée.
+      # On ne conserve les ARCHIVES que des deux dernières versions (fenêtre de rollback). Pour les versions
+      # plus anciennes, seules les archives sont retirées : la page de release (notes de version) et le tag
+      # Git restent. Jamais les archives de la release qui vient d'être publiée.
       # Un échec ici ne doit pas invalider la release : continue-on-error.
-      - name: Keep only the two latest releases
+      - name: Keep binaries of the two latest releases only
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
