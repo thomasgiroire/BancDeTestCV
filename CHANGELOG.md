@@ -6,6 +6,10 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+## [0.6.4] - 2026-11-30
+
+Correction du rappel de version : aucune nouvelle commande ni option.
+
 ### Corrigé
 - **Le rappel de nouvelle version s'affiche à chaque commande interactive** tant qu'une version plus récente existe, et non plus une seule fois par 24 h (il passait inaperçu). La version connue est mémorisée : le rappel ne coûte aucun accès réseau. GitHub n'est interrogé qu'au plus toutes les 24 h ; après un échec (hors-ligne, proxy), nouvelle tentative au bout d'1 h seulement (avant : 24 h, un échec masquait donc le rappel toute une journée) et un échec n'efface plus la version déjà connue. Conditions inchangées : terminal interactif, jamais en `--json` / `--machine`, `BANC_CV_NO_UPDATE_CHECK=1` pour le couper.
 
