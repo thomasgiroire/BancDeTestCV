@@ -62,7 +62,7 @@ class FirmwareInPackageTests(unittest.TestCase):
     def test_bundled_firmware_is_found_in_the_package_first(self) -> None:
         found = firmware_manager.get_bundled_firmware_path()
         self.assertEqual(found, firmware_manager.PACKAGE_SKETCH_PATH)
-        self.assertTrue(str(found).endswith("banc_test/firmware/banc_test_servo/banc_test_servo.ino"))
+        self.assertTrue(found.as_posix().endswith("banc_test/firmware/banc_test_servo/banc_test_servo.ino"))  # as_posix : portable (Windows utilise \\)
 
     def test_export_works_from_the_package_copy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
