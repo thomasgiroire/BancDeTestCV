@@ -10,7 +10,7 @@ import time
 from typing import Callable, Optional
 
 from banc_test.config import CalibrationStore, SlotCalibration, TimingMetrics
-from banc_test.hardware.reader import ReaderNotFoundError, SmartCardReader
+from banc_test.hardware.reader import NO_READER_HINT, ReaderNotFoundError, SmartCardReader, list_all_readers
 from banc_test.hardware.servo import (
     MAX_SAFE_ANGLE,
     MIN_SAFE_ANGLE,
@@ -700,8 +700,25 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         return 1
 
     store = CalibrationStore(args.calibration)
-    slot_infos = describe_slots(store)
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    slot_infos = describe_slots(store)
+    # Aucun lecteur détecté du tout : le plus souvent un problème de branchement USB. On le dit et on laisse
+    # l'utilisateur vérifier puis réessayer (hors terminal interactif : on s'arrête avec le même message).
+    while not any(i.reader for i in slot_infos) and not list_all_readers():
+        print(f"{RED}ERREUR: Aucun lecteur PC/SC détecté.{RESET}", file=sys.stderr)
+        print(f"{YELLOW}{NO_READER_HINT}{RESET}", file=sys.stderr)
+        if not interactive:
+            return 1
+        try:
+            answer = input(
+                f"  {YELLOW}▶{RESET} Vérifiez le branchement USB du lecteur, puis appuyez sur {BOLD}[ENTRÉE]{RESET} "
+                f"pour réessayer (q pour quitter) : "
+            ).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return 1
+        if answer in ("q", "quit", "quitter", "exit"):
+            return 1
+        slot_infos = describe_slots(store)
     slot, notice = resolve_slot_choice(args.slot, slot_infos, interactive=interactive, ask=ask_slot)
     if slot is None:
         print(f"{YELLOW}Calibration annulée : aucune fente choisie.{RESET}")

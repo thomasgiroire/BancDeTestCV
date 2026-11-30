@@ -26,7 +26,13 @@ from banc_test.firmware_manager import (
     export_firmware_sketch,
     flash_arduino_firmware,
 )
-from banc_test.hardware.reader import ReaderNotFoundError, SmartCardReader, list_all_readers, read_pcsc_reader
+from banc_test.hardware.reader import (
+    NO_READER_HINT,
+    ReaderNotFoundError,
+    SmartCardReader,
+    list_all_readers,
+    read_pcsc_reader,
+)
 from banc_test.hardware.servo import ServoDriver, ServoError
 from banc_test.session import run_session
 from banc_test.uninstaller import run_uninstall
@@ -667,9 +673,10 @@ def cmd_monitor(interval: float, once: bool, as_json: bool = False) -> int:
     r_list = list_all_readers()
     if not r_list:
         if as_json:
-            _emit_json({"ok": False, "error": "Aucun lecteur PC/SC détecté.", "exit_code": EXIT_HARDWARE_ERROR})
+            _emit_json({"ok": False, "error": f"Aucun lecteur PC/SC détecté. {NO_READER_HINT}", "exit_code": EXIT_HARDWARE_ERROR})
         else:
             print(f"{ui.RED}ERREUR: Aucun lecteur PC/SC détecté.{ui.RESET}", file=sys.stderr)
+            print(f"{ui.YELLOW}{NO_READER_HINT}{ui.RESET}", file=sys.stderr)
         return EXIT_HARDWARE_ERROR
 
     last_states: dict[str, bool] = {}

@@ -30,6 +30,20 @@ class CardState:
     atr: str = ""
 
 
+NO_READER_HINT = (
+    "Aucun lecteur n'est détecté : vérifiez le branchement USB du lecteur (débranchez puis rebranchez-le, "
+    "essayez un autre port USB ou un autre câble, sans hub), attendez quelques secondes puis relancez."
+)
+
+
+def other_reader_hint(slot: int) -> str:
+    """Quand des lecteurs sont détectés mais qu'aucun ne correspond à la fente demandée."""
+    return (
+        f"Des lecteurs sont détectés mais aucun ne correspond à la fente {slot} : vérifiez que c'est le bon lecteur "
+        f"(la variable BANC_CV_READER_SLOT_{slot} permet d'imposer le nom exact du lecteur de cette fente)."
+    )
+
+
 class ReaderNotFoundError(RuntimeError):
     """Levée lorsque la fente PC/SC demandée n'est pas détectée sur le poste."""
 
@@ -100,8 +114,9 @@ class SmartCardReader:
 
         if match is None:
             names = [str(r) for r in available]
+            hint = NO_READER_HINT if not names else other_reader_hint(self.slot)
             raise ReaderNotFoundError(
-                f"Lecteur PC/SC pour la fente {self.slot} ('{self.target_name}') introuvable. Détectés : {names}"
+                f"Lecteur PC/SC pour la fente {self.slot} ('{self.target_name}') introuvable. Détectés : {names}. {hint}"
             )
         self._reader = match
         return match
