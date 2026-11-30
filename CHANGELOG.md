@@ -6,6 +6,8 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+## [0.6.0] - 2026-11-30
+
 ### Ajouté
 - **Installation Python avec `pipx` / `pip`**, alternative au binaire autonome non signé (que macOS peut refuser et qu'un EDR peut supprimer) : `pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z"`.
 - **Wheel Python** `banc_test_cv-X.Y.Z-py3-none-any.whl` publié avec chaque release (job de workflow dédié, contrôlé par `packaging/check_wheel.py` : firmware embarqué, commande `banc-cv` déclarée, version du tag).
