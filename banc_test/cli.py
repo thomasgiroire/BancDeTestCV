@@ -512,6 +512,53 @@ def cmd_endurance(
         return code
 
 
+def print_calibration_section(
+    store: CalibrationStore,
+    slots: dict[str, Any],
+    angle_reports: list[dict[str, Any]],
+    arduino_info: dict[str, Any],
+) -> None:
+    """Section « calibration » commune à `status` et `state` : une ligne par fente (★ = dernière utilisée), avertissements d'angle."""
+    last_used = store.last_used_slot()
+    at_rest = {r["slot"]: r["at_rest"] for r in angle_reports}
+    print(f"  {ui.DIM}Fichier calibration : {store.path}{ui.RESET}")
+    for key, cal in slots.items():
+        ver = f"{ui.GREEN}vérifié{ui.RESET}" if cal.verified else f"{ui.YELLOW}non vérifié{ui.RESET}"
+        timing_txt = ""
+        if cal.timings is not None and cal.timings.remove_fast_ms is not None:
+            timing_txt = (
+                f" {ui.DIM}| Latences: tear={cal.timings.remove_fast_ms}ms, "
+                f"in={cal.timings.insert_ms}ms{ui.RESET}"
+            )
+        try:
+            rem_txt = f"{cal.effective_remove_angle}° (seuil {cal.remove_angle}°)"
+        except ValueError:
+            rem_txt = "non calibré"
+        try:
+            ins_txt = f"{cal.effective_insert_angle}° (seuil {cal.insert_angle}°)"
+        except ValueError:
+            ins_txt = "non calibré"
+        try:
+            is_last = last_used == int(str(key).rsplit("_", 1)[-1])
+        except ValueError:
+            is_last = False
+        rest_txt = f" {ui.DIM}| servo à ce repos{ui.RESET}" if at_rest.get(key) else ""
+        print(
+            f"  {ui.CYAN}{'★' if is_last else '●'}{ui.RESET} {ui.BOLD}Calibration {key}{f' ({cal.name})' if cal.name else ''} :{ui.RESET} "
+            f"Retrait={rem_txt} | "
+            f"Insertion={ins_txt} | Repos={cal.effective_rest_angle}° [{ver}]{timing_txt}{rest_txt}"
+        )
+    for r in angle_reports:
+        if r["warning"]:
+            print(f"  {ui.YELLOW}⚠ {_slot_label(r)} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
+    if arduino_info.get("connected"):
+        legend = " ★ = dernière fente utilisée (son repos est celui mémorisé dans l'UNO)." if last_used else ""
+        print(
+            f"  {ui.DIM}ANGLE = dernier angle commandé au servo (pas une mesure). "
+            f"{firmware_rest_note(arduino_info.get('firmware_rest'))}{legend}{ui.RESET}"
+        )
+
+
 def cmd_status(
     port: Optional[str],
     calibration_path: Optional[str] = None,
@@ -651,33 +698,7 @@ def cmd_status(
         else:
             print(f"  {ui.DIM}Astuce : lancez `banc-cv calibrate --slot 1` pour calibrer ce banc.{ui.RESET}")
     else:
-        print(f"  {ui.DIM}Fichier calibration : {store.path}{ui.RESET}")
-        for key, cal in slots.items():
-            ver = f"{ui.GREEN}vérifié{ui.RESET}" if cal.verified else f"{ui.YELLOW}non vérifié{ui.RESET}"
-            timing_txt = ""
-            if cal.timings is not None and cal.timings.remove_fast_ms is not None:
-                timing_txt = (
-                    f" {ui.DIM}| Latences: tear={cal.timings.remove_fast_ms}ms, "
-                    f"in={cal.timings.insert_ms}ms{ui.RESET}"
-                )
-            try:
-                rem_txt = f"{cal.effective_remove_angle}° (seuil {cal.remove_angle}°)"
-            except ValueError:
-                rem_txt = "non calibré"
-            try:
-                ins_txt = f"{cal.effective_insert_angle}° (seuil {cal.insert_angle}°)"
-            except ValueError:
-                ins_txt = "non calibré"
-            print(
-                f"  {ui.CYAN}{'★' if store.last_used_slot() == int(str(key).rsplit('_', 1)[-1]) else '●'}{ui.RESET} {ui.BOLD}Calibration {key}{f' ({cal.name})' if cal.name else ''} :{ui.RESET} "
-                f"Retrait={rem_txt} | "
-                f"Insertion={ins_txt} | Repos={cal.effective_rest_angle}° [{ver}]{timing_txt}"
-            )
-        for r in angle_reports:
-            if r["warning"]:
-                print(f"  {ui.YELLOW}⚠ {_slot_label(r)} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
-        if arduino_info.get("connected"):
-            print(f"  {ui.DIM}ANGLE = dernier angle commandé au servo (pas une mesure). {firmware_rest_note(arduino_info.get('firmware_rest'))}{ui.RESET}")
+        print_calibration_section(store, slots, angle_reports, arduino_info)
     print()
     return EXIT_OK
 
@@ -1008,27 +1029,21 @@ def cmd_uno_state(
                 if as_json:
                     _emit_json(payload)
                 else:
+                    ui.print_box_header("🩺 ÉTAT DE L'UNO R3 (SERVO)")
                     print(
-                        f"État théorique UNO R3 ({servo.port}) : "
-                        f"{ui.BOLD}{payload['theoretical_state']}{ui.RESET} "
-                        f"(angle={payload['angle']}°, pending={payload['pending']})"
+                        f"  {ui.GREEN}●{ui.RESET} {ui.BOLD}Arduino :{ui.RESET} {servo.port} "
+                        f"(ANGLE={payload['angle']}°, ATTACHED={payload['attached']}, "
+                        f"CARD={payload['theoretical_state']}, PENDING={payload['pending']})"
                     )
-                    print(f"  {ui.DIM}L'angle est le dernier angle commandé au servo, pas une mesure.{ui.RESET}")
-                    print(f"  {ui.DIM}{firmware_rest_note(st.get('rest'))}{ui.RESET}")
-                    for r in reports:
-                        star = "★" if r["last_used"] else " "
-                        if r["remove_angle"] is None or r["insert_angle"] is None:
-                            print(f"{star} {_slot_title(r)} : non calibré (aucun seuil)")
-                        else:
-                            at = " ; servo à ce repos" if r["at_rest"] else ""
-                            print(
-                                f"{star} {_slot_title(r)} : "
-                                f"repos {r['rest_angle']}° (retrait ≤ {r['remove_angle']}°, insertion ≥ {r['insert_angle']}°){at}"
-                            )
-                    if any(r["last_used"] for r in reports):
-                        print(f"  {ui.DIM}★ = dernière fente utilisée (son repos est celui mémorisé dans l'UNO){ui.RESET}")
-                        if r["warning"]:
-                            print(f"  {ui.YELLOW}⚠ {_slot_label(r)} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
+                    cal_slots = cal_store.load_all()
+                    if cal_slots:
+                        print_calibration_section(
+                            cal_store, cal_slots, reports, {"connected": True, "firmware_rest": st.get("rest")}
+                        )
+                    else:
+                        print(f"  {ui.YELLOW}●{ui.RESET} {ui.BOLD}Calibration :{ui.RESET} Aucun fichier ({cal_store.path})")
+                        print(f"  {ui.DIM}{firmware_rest_note(st.get('rest'))}{ui.RESET}")
+                    print()
                 return EXIT_OK
 
             if action == "reset-state":

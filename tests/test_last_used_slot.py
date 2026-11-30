@@ -81,20 +81,24 @@ class StateDisplayTests(unittest.TestCase):
                 cli.main(argv)
             return out.getvalue()
 
-    def test_both_slots_use_the_same_layout_with_a_star_on_the_last_used(self) -> None:
+    def test_state_uses_the_status_layout_with_a_star_on_the_last_used_slot(self) -> None:
         out = self.run_state(1)
-        lines = [l for l in out.splitlines() if "slot_" in l]
+        self.assertIn("ÉTAT DE L'UNO R3", out)  # même encadré que status
+        lines = [l for l in out.splitlines() if "Calibration slot_" in l]
         self.assertEqual(len(lines), 2, out)
-        self.assertTrue(lines[0].startswith("★ slot_1 (CV) : repos 97°"), lines)
-        self.assertTrue(lines[1].startswith("  slot_2 (CPS) : repos 98°"), lines)
+        self.assertTrue(lines[0].startswith("  ★ Calibration slot_1 (CV) :"), lines)
+        self.assertTrue(lines[1].startswith("  ● Calibration slot_2 (CPS) :"), lines)
+        for l in lines:  # mêmes champs que status pour les deux fentes
+            for field in ("Retrait=", "Insertion=", "Repos=", "[vérifié]"):
+                self.assertIn(field, l)
         self.assertIn("servo à ce repos", lines[0])
         self.assertNotIn("servo à ce repos", lines[1])
         self.assertIn("★ = dernière fente utilisée", out)
 
     def test_the_star_follows_the_last_used_slot(self) -> None:
-        lines = [l for l in self.run_state(2).splitlines() if "slot_" in l]
-        self.assertTrue(lines[1].startswith("★ slot_2"), lines)
-        self.assertTrue(lines[0].startswith("  slot_1"), lines)
+        lines = [l for l in self.run_state(2).splitlines() if "Calibration slot_" in l]
+        self.assertTrue(lines[1].startswith("  ★ Calibration slot_2"), lines)
+        self.assertTrue(lines[0].startswith("  ● Calibration slot_1"), lines)
 
     def test_no_star_and_no_legend_when_unknown(self) -> None:
         out = self.run_state(None)
