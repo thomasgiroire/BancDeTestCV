@@ -118,6 +118,7 @@ class SlotCalibration:
     verify_cycles: int = 0
     updated_at: str = ""
     timings: Optional[TimingMetrics] = None
+    name: str = ""  # nom donné à la fente à la fin de la calibration (ex : CV, CPS)
 
     @property
     def effective_rest_angle(self) -> int:
@@ -152,6 +153,7 @@ class SlotCalibration:
             verify_cycles=int(raw.get("verify_cycles", raw.get("cycles_verified", 0)) or 0),
             updated_at=str(raw.get("updated_at", "")),
             timings=TimingMetrics.from_dict(raw.get("timings")),
+            name=str(raw.get("name") or ""),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -160,6 +162,8 @@ class SlotCalibration:
             data["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         if data.get("timings") is None:
             data.pop("timings", None)
+        if not data.get("name"):
+            data.pop("name", None)
         return data
 
 

@@ -99,6 +99,38 @@ def compute_timing_metrics(
     )
 
 
+SLOT_NAME_MAX_LEN = 24
+
+
+def clean_slot_name(text: Optional[str]) -> str:
+    """Nom de fente nettoyé : espaces réduits, caractères de contrôle retirés, 24 caractères au plus."""
+    cleaned = "".join(ch for ch in (text or "") if ch.isprintable())
+    return " ".join(cleaned.split())[:SLOT_NAME_MAX_LEN]
+
+
+def choose_slot_name(
+    explicit: Optional[str],
+    previous: str,
+    *,
+    interactive: bool,
+    input_fn: Callable[[str], str] = input,
+) -> str:
+    """Nom à enregistrer pour la fente : `--name`, sinon demandé (Entrée garde le nom actuel), sinon l'actuel."""
+    if explicit is not None:
+        return clean_slot_name(explicit)
+    previous = clean_slot_name(previous)
+    if not interactive:
+        return previous
+    shown = f" [{previous}]" if previous else ""
+    try:
+        answer = input_fn(f"  Nom de la carte de cette fente (ex : CV, CPS){shown}, Entrée pour {'garder' if previous else 'ne pas nommer'} : ")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return previous
+    answer = clean_slot_name(answer)
+    return answer or previous
+
+
 LEGACY_DEFAULT_SLOT = 2  # fente utilisée sans option quand on ne peut pas poser la question (sortie non interactive)
 
 
@@ -111,6 +143,7 @@ class SlotInfo:
     present: Optional[bool]  # carte présente dans la fente (None = inconnu)
     calibrated: bool  # angles valides enregistrés dans calibration.json
     verified: bool  # calibration validée sur cycles réels
+    label: str = ""  # nom donné à la fente (ex : CV, CPS), vide si aucun
 
 
 def describe_slots(
@@ -136,7 +169,7 @@ def describe_slots(
         except Exception:  # PC/SC indisponible, lecture impossible : on ne sait pas, sans bloquer le choix
             present = None
         cal = saved.get(f"slot_{slot}")
-        infos.append(SlotInfo(slot, name, present, store.is_slot_ready(slot), bool(cal and cal.verified)))
+        infos.append(SlotInfo(slot, name, present, store.is_slot_ready(slot), bool(cal and cal.verified), cal.name if cal else ""))
     return infos
 
 
@@ -148,7 +181,8 @@ def format_slot_line(info: SlotInfo) -> str:
         cal = "calibrée, non vérifiée"
     else:
         cal = "non calibrée"
-    return f"{info.reader or f'fente {info.slot} introuvable'} : {card}, {cal}"
+    label = f" « {info.label} »" if info.label else ""
+    return f"{info.reader or f'fente {info.slot} introuvable'}{label} : {card}, {cal}"
 
 
 def resolve_slot_choice(
@@ -686,6 +720,12 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         help="Fente du lecteur à calibrer (1 ou 2). Sans option : déterminée automatiquement si c'est évident, "
         "sinon demandée (hors terminal interactif : 2)",
     )
+    parser.add_argument(
+        "--name",
+        default=None,
+        help="Nom à donner à la fente à la fin de la calibration (ex : CV, CPS). Sans option : demandé en fin de "
+        "calibration, le nom actuel est conservé hors terminal interactif",
+    )
     parser.add_argument("--start", type=int, default=90, help="Angle de repos carte insérée (défaut: 90)")
     parser.add_argument("--min-angle", type=int, default=MIN_SAFE_ANGLE, help="Angle min retrait (défaut: 10)")
     parser.add_argument("--max-angle", type=int, default=MAX_SAFE_ANGLE, help="Angle max insertion (défaut: 170)")
@@ -1077,9 +1117,11 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         print(f"  {YELLOW}{reason}{RESET}")
         print(f"  {DIM}Fichier inchangé : {store.path}{RESET}\n")
         return 0
+    slot_name = choose_slot_name(args.name, previous.name if previous else "", interactive=interactive)
     store.save_slot(
         args.slot,
         SlotCalibration(
+            name=slot_name,
             reader=reader_name,
             insert_angle=insert_angle,
             remove_angle=remove_angle,
@@ -1093,7 +1135,7 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
             timings=timings,
         ),
     )
-    print(f"  {DIM}Enregistré dans {store.path}{RESET}")
+    print(f"  {DIM}Enregistré dans {store.path}" + (f" (fente nommée « {slot_name} »)" if slot_name else "") + f"{RESET}")
     if store.backup_path.is_file():
         print(f"  {DIM}Version précédente conservée dans {store.backup_path}{RESET}")
     print()

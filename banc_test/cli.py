@@ -668,13 +668,13 @@ def cmd_status(
             except ValueError:
                 ins_txt = "non calibré"
             print(
-                f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}Calibration {key} :{ui.RESET} "
+                f"  {ui.CYAN}●{ui.RESET} {ui.BOLD}Calibration {key}{f' ({cal.name})' if cal.name else ''} :{ui.RESET} "
                 f"Retrait={rem_txt} | "
                 f"Insertion={ins_txt} | Repos={cal.effective_rest_angle}° [{ver}]{timing_txt}"
             )
         for r in angle_reports:
             if r["warning"]:
-                print(f"  {ui.YELLOW}⚠ {r['slot']} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
+                print(f"  {ui.YELLOW}⚠ {_slot_label(r)} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
         if arduino_info.get("connected"):
             print(f"  {ui.DIM}ANGLE = dernier angle commandé au servo (pas une mesure). {firmware_rest_note(arduino_info.get('firmware_rest'))}{ui.RESET}")
     print()
@@ -868,6 +868,10 @@ def cmd_scenario(
         return code
 
 
+def _slot_label(report: dict[str, Any]) -> str:
+    return f"{report['slot']} ({report['name']})" if report.get("name") else str(report["slot"])
+
+
 def firmware_rest_note(rest: Any) -> str:
     """Explique où repart le servo quand l'UNO redémarre (chaque ouverture du port série le réinitialise)."""
     if isinstance(rest, int):
@@ -891,6 +895,7 @@ def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str,
         rest = cal.effective_rest_angle
         item: dict[str, Any] = {
             "slot": key,
+            "name": cal.name,
             "rest_angle": rest,
             "insert_angle": cal.insert_angle,
             "remove_angle": cal.remove_angle,
@@ -947,11 +952,11 @@ def cmd_uno_state(
                     for r in reports:
                         mark = "au repos" if r["at_rest"] else f"repos calibré {r['rest_angle']}°"
                         if r["remove_angle"] is None or r["insert_angle"] is None:
-                            print(f"  {r['slot']} : non calibré (aucun seuil)")
+                            print(f"  {_slot_label(r)} : non calibré (aucun seuil)")
                         else:
-                            print(f"  {r['slot']} : {mark} (retrait ≤ {r['remove_angle']}°, insertion ≥ {r['insert_angle']}°)")
+                            print(f"  {_slot_label(r)} : {mark} (retrait ≤ {r['remove_angle']}°, insertion ≥ {r['insert_angle']}°)")
                         if r["warning"]:
-                            print(f"  {ui.YELLOW}⚠ {r['slot']} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
+                            print(f"  {ui.YELLOW}⚠ {_slot_label(r)} : {r['warning']}. Vérifier avec `banc-cv sync --check`.{ui.RESET}")
                 return EXIT_OK
 
             if action == "reset-state":
