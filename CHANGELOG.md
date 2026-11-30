@@ -6,6 +6,14 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+### Corrigé
+- **Un échec de calibration n'écrase plus une calibration existante.** Un essai raté (par exemple parce que la biellette était sur l'autre carte) enregistrait des angles vides (`insert_angle` et `remove_angle` à `null`, `verified: false`) par-dessus la calibration vérifiée de la fente : elle était perdue. Désormais, un essai non validé n'est enregistré que si la fente n'a encore aucune donnée ; sinon l'assistant l'indique et laisse `calibration.json` inchangé. Une calibration validée est toujours enregistrée.
+- Avant chaque écriture, `calibration.json` est copié vers **`calibration.json.bak`** (un niveau) : on peut revenir à la version précédente (`cp calibration.json.bak calibration.json`). Une sauvegarde impossible n'empêche jamais d'enregistrer.
+
+### Ajouté
+- **Contrôle du couplage au début de la phase 1**, avant le long balayage : retrait franc → la carte surveillée doit devenir **non lisible**, puis insertion → elle doit redevenir **lisible**. Si elle reste lisible au retrait, la biellette n'entraîne pas cette carte (typiquement elle est fixée sur la carte de l'autre fente) : l'assistant s'arrête tout de suite, indique la carte qui a bougé quand il l'a vue sortir (« la biellette est probablement fixée sur la carte de SR(1) ») et **demande quoi faire** : a) calibrer l'autre fente, b) réessayer, q) quitter sans rien enregistrer. Hors terminal interactif, il s'arrête sans poser de question.
+- Quand les deux fentes contiennent une carte, la question « Quelle fente calibrer ? » précise de choisir la fente de la carte sur laquelle la biellette sera fixée.
+
 ## [0.6.1] - 2026-11-30
 
 ### Modifié

@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import time
 from typing import Any, Optional
@@ -215,6 +216,22 @@ class CalibrationStore:
             )
         return all_slots[key]
 
+    @property
+    def backup_path(self) -> Path:
+        """Copie de sécurité de la version précédente (`calibration.json.bak`), un seul niveau."""
+        return self.path.with_name(self.path.name + ".bak")
+
+    def backup(self) -> bool:
+        """Copie `calibration.json` vers `calibration.json.bak` avant une écriture. Ne lève jamais :
+        une sauvegarde impossible ne doit pas empêcher d'enregistrer."""
+        try:
+            if self.path.is_file():
+                shutil.copy2(self.path, self.backup_path)
+                return True
+        except OSError:
+            pass
+        return False
+
     def save_slot(self, slot: int, calibration: SlotCalibration) -> None:
         raw: dict[str, Any] = {}
         if self.path.exists():
@@ -227,6 +244,7 @@ class CalibrationStore:
         calibration.updated_at = time.strftime("%Y-%m-%dT%H:%M:%S")
         raw[f"slot_{slot}"] = calibration.to_dict()
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.backup()
         self.path.write_text(
             json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )

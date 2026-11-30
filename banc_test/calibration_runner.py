@@ -180,6 +180,11 @@ def ask_slot(infos: list[SlotInfo], input_fn: Callable[[str], str] = input) -> O
     """Demande quelle fente calibrer (1 ou 2). Retourne None si l'utilisateur renonce (q)."""
     valid = {i.slot for i in infos if i.reader} or {i.slot for i in infos}
     print(f"\n  {BOLD}Quelle fente calibrer ?{RESET} {DIM}(--slot n'est pas précisé){RESET}")
+    if sum(1 for i in infos if i.present) >= 2:
+        print(
+            f"  {YELLOW}Deux cartes sont insérées : choisissez la fente de la carte sur laquelle la biellette "
+            f"sera fixée.{RESET}"
+        )
     for info in infos:
         print(f"    {info.slot}) {format_slot_line(info)}")
     options = "/".join(str(s) for s in sorted(valid))
@@ -208,6 +213,141 @@ def other_slot_with_card_hint(slot: int, infos: list[SlotInfo]) -> Optional[str]
         f"Aucune carte dans {target.reader or f'la fente {slot}'}, mais une carte est détectée dans {other.reader}. "
         f"Vouliez-vous calibrer cette fente ? Quittez (Ctrl+C) puis relancez : banc-cv calibrate --slot {other.slot}"
     )
+
+
+@dataclass(frozen=True)
+class CouplingResult:
+    """Résultat du contrôle de couplage biellette / carte surveillée."""
+
+    ok: bool
+    stage: str  # "ok" | "retrait" (carte restée lisible au retrait) | "insertion" (non lisible après le retour)
+    angle_checked: Optional[int] = None
+
+
+def check_coupling(
+    servo: ServoDriver,
+    reader: SmartCardReader,
+    *,
+    start_angle: int,
+    min_angle: int,
+    settle: float,
+    on_retracted: Callable[[], None] = lambda: None,
+    sleep: Optional[Callable[[float], None]] = None,
+    insert_tries: int = 3,
+) -> CouplingResult:
+    """Contrôle que la carte surveillée suit bien la biellette, AVANT le long balayage de la phase 1.
+
+    1. Retrait franc jusqu'à `min_angle` : la carte doit devenir NON LISIBLE. Si elle reste lisible, la biellette
+       n'entraîne pas cette carte (typiquement elle est fixée sur la carte de l'autre fente).
+    2. Retour à `start_angle` : la carte doit redevenir LISIBLE (l'insertion rend la carte lisible).
+
+    `on_retracted` est appelé pendant le retrait, juste après la lecture (instantané des autres fentes : c'est à ce
+    moment que la carte réellement entraînée est sortie).
+    """
+    sleep = sleep or time.sleep  # résolu à l'appel (et non à la définition) : les tests peuvent le simuler
+    servo.move(min_angle, 10)
+    sleep(max(settle, 0.2) * 2)
+    readable_when_retracted = reader.read_state().readable
+    on_retracted()
+    if readable_when_retracted:
+        servo.move(start_angle, 10)
+        sleep(max(settle, 0.2))
+        return CouplingResult(False, "retrait", min_angle)
+    servo.move(start_angle, 10)
+    for _ in range(max(1, insert_tries)):
+        sleep(max(settle, 0.2))
+        if reader.read_state().readable:
+            return CouplingResult(True, "ok", start_angle)
+    return CouplingResult(False, "insertion", start_angle)
+
+
+def calibration_save_decision(previous: Optional[SlotCalibration], verified: bool) -> tuple[bool, str]:
+    """Faut-il enregistrer le résultat ? Un échec ne remplace JAMAIS une calibration existante.
+
+    Une calibration validée est toujours enregistrée. Un essai non validé n'est enregistré que si la fente n'a
+    encore aucune donnée (résultat partiel utile) ; sinon il aurait écrasé une calibration vérifiée par des
+    angles vides. Retourne (enregistrer, message à afficher quand on n'enregistre pas).
+    """
+    if verified:
+        return True, ""
+    has_data = previous is not None and any(
+        v is not None
+        for v in (previous.insert_angle, previous.remove_angle, previous.safe_insert_angle, previous.safe_remove_angle)
+    )
+    if not has_data:
+        return True, ""
+    state = "vérifiée" if previous is not None and previous.verified else "existante"
+    return False, (
+        f"Calibration NON enregistrée : l'essai a échoué et la calibration {state} de cette fente est conservée."
+    )
+
+
+def detect_moved_card(before: dict[int, Optional[bool]], after: dict[int, Optional[bool]], current_slot: int) -> Optional[int]:
+    """Fente (autre que `current_slot`) dont la carte était présente avant le balayage et ne l'est plus après.
+
+    Cas typique : la biellette est fixée sur la carte d'une autre fente que celle surveillée. Pendant le retrait,
+    c'est cette carte qui sort, alors que la carte surveillée reste lisible. Les états inconnus sont ignorés.
+    """
+    for slot, was_present in sorted(before.items()):
+        if slot != current_slot and was_present is True and after.get(slot) is False:
+            return slot
+    return None
+
+
+def wrong_card_message(current_name: str, other_name: str) -> str:
+    return (
+        f"La carte de {other_name} est devenue illisible pendant le retrait, alors que celle de {current_name} est "
+        f"restée lisible : la biellette est probablement fixée sur la carte de {other_name}."
+    )
+
+
+def ask_after_wrong_card(
+    current_slot: int,
+    other_slot: Optional[int],
+    current_name: str,
+    other_name: str,
+    input_fn: Callable[[str], str] = input,
+    *,
+    moved: bool = True,
+) -> str:
+    """Que faire quand le couplage n'est pas établi : `other` (relancer sur l'autre fente), `retry` ou `quit`.
+
+    `moved` : la carte de l'autre fente a été vue sortir pendant le retrait (la biellette est probablement dessus).
+    `other_slot=None` : il n'y a pas d'autre fente, seules « réessayer » et « quitter » sont proposées.
+    """
+    choices = ["b", "q"] if other_slot is None else ["a", "b", "q"]
+    print(f"\n  {BOLD}Que voulez-vous faire ?{RESET}")
+    if other_slot is not None:
+        why = " (la carte qui a bougé)" if moved else ""
+        print(f"    a) Calibrer {other_name}{why} : l'assistant est relancé sur la fente {other_slot}")
+    print(f"    b) Réessayer sur {current_name} (fente {current_slot}) : l'assistant est relancé tel quel")
+    print("    q) Quitter sans rien enregistrer")
+    options = "/".join(choices)
+    while True:
+        try:
+            answer = input_fn(f"  {YELLOW}▶{RESET} Votre choix [{options}] : ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return "quit"
+        if answer in choices:
+            return {"a": "other", "b": "retry", "q": "quit"}[answer]
+        print(f"  {RED}✘ Réponse invalide : tapez {', '.join(choices[:-1])} ou {choices[-1]}.{RESET}")
+
+
+def argv_with_slot(argv: list[str], slot: int) -> list[str]:
+    """Copie de `argv` où `--slot` vaut `slot` (remplace une valeur existante, `--slot N` ou `--slot=N`)."""
+    out: list[str] = []
+    skip = False
+    for token in argv:
+        if skip:
+            skip = False
+            continue
+        if token == "--slot":
+            skip = True
+            continue
+        if token.startswith("--slot="):
+            continue
+        out.append(token)
+    return [*out, "--slot", str(slot)]
 
 
 def print_troubleshooting_tips() -> None:
@@ -552,6 +692,7 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--verify-cycles", type=int, default=10, help="Cycles consécutifs requis (défaut: 10)")
     args = parser.parse_args(argv)
+    base_argv = list(argv) if argv is not None else sys.argv[1:]  # pour relancer l'assistant sur une autre fente
 
     port = args.port or find_arduino_port()
     if not port:
@@ -589,6 +730,8 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
     safe_insert: Optional[int] = None
     detected_atr = ""
     verified = False
+    wrong_card_slot: Optional[int] = None
+    coupling_failed = False
 
     print_mechanical_guide()
     wait_for_space_or_enter(
@@ -647,11 +790,48 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
             # Ne supprime pas les autres slots (ex: slot_1 conservé lors de la calibration du slot_2)
             print(f"  {DIM}Calibration du slot {args.slot} (les autres slots dans calibration.json sont conservés).{RESET}")
 
-            # Phase 1 : Seuil de retrait + placement en retrait franc
-            print(f"\n  {BOLD}Phase 1/4 — Seuil de retrait{RESET} {DIM}({phase1_start}° → {args.min_angle}°, approche 3° puis affinage 1°){RESET}")
-            remove_angle, _, _ = find_threshold_coarse_fine(
-                servo, reader, "Retrait", phase1_start, args.min_angle, False, args.settle, 0
+            presence_before = {i.slot: i.present for i in describe_slots(store)}
+            retracted_infos: list[SlotInfo] = []
+
+            # Contrôle du couplage : le retrait doit rendre la carte NON LISIBLE, l'insertion la rendre LISIBLE.
+            print(
+                f"\n  {BOLD}Contrôle du couplage{RESET} "
+                f"{DIM}(retrait franc à {args.min_angle}° → NON LISIBLE attendu, puis insertion → LISIBLE attendu){RESET}"
             )
+            coupling = check_coupling(
+                servo,
+                reader,
+                start_angle=phase1_start,
+                min_angle=args.min_angle,
+                settle=args.settle,
+                on_retracted=lambda: retracted_infos.extend(describe_slots(store)),
+            )
+            coupling_failed = not coupling.ok
+            if coupling.ok:
+                print(f"  {GREEN}✔ Retrait → non lisible, insertion → lisible : la carte surveillée suit bien la biellette.{RESET}")
+            elif coupling.stage == "retrait":
+                print(f"  {RED}✘ Au retrait franc ({args.min_angle}°) la carte de {reader_name} reste LISIBLE.{RESET}")
+                wrong_card_slot = detect_moved_card(presence_before, {i.slot: i.present for i in retracted_infos}, args.slot)
+                if wrong_card_slot is not None:
+                    other_name = next((i.reader for i in retracted_infos if i.slot == wrong_card_slot), None) or f"la fente {wrong_card_slot}"
+                    print(f"  {YELLOW}➜ {wrong_card_message(reader_name, other_name)}{RESET}")
+                else:
+                    print(
+                        f"  {YELLOW}💡 La biellette n'entraîne pas cette carte : vérifiez qu'elle est bien accrochée à la carte de "
+                        f"{reader_name} (et non à celle de l'autre fente), puis relancez.{RESET}"
+                    )
+            else:
+                print(f"  {RED}✘ Après le retrait, la carte de {reader_name} ne redevient pas LISIBLE à l'insertion ({phase1_start}°).{RESET}")
+                print(f"  {YELLOW}💡 Vérifiez la goupille et la fixation de la biellette, poussez légèrement la carte, puis relancez.{RESET}")
+
+            # Phase 1 : Seuil de retrait + placement en retrait franc
+            if coupling.ok:
+                print(f"\n  {BOLD}Phase 1/4 — Seuil de retrait{RESET} {DIM}({phase1_start}° → {args.min_angle}°, approche 3° puis affinage 1°){RESET}")
+                remove_angle, _, _ = find_threshold_coarse_fine(
+                    servo, reader, "Retrait", phase1_start, args.min_angle, False, args.settle, 0
+                )
+            else:
+                remove_angle = None  # couplage non établi : inutile de balayer, les phases suivantes sont ignorées
             if remove_angle is not None:
                 safe_remove = max(args.min_angle, remove_angle - args.margin_out)
                 servo.set_angle(safe_remove)
@@ -660,7 +840,7 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
                     f"\n  {YELLOW}✔ Seuil retrait : {BOLD}{remove_angle}°{RESET} "
                     f"{DIM}→ Point de retrait franc placé à {BOLD}{safe_remove}°{RESET} {DIM}(-{remove_angle - safe_remove}°){RESET}"
                 )
-            else:
+            elif coupling.ok:
                 print(f"\n  {RED}✘ Retrait non détecté jusqu'à {args.min_angle}°{RESET}")
                 print(f"  {YELLOW}💡 Conseil : débranchez puis rebranchez le lecteur de carte USB (mise en veille ou blocage PC/SC possible).{RESET}")
 
@@ -786,6 +966,22 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         print(f"{RED}ERREUR série : {exc}{RESET}", file=sys.stderr)
         return 1
 
+    if coupling_failed and interactive:
+        slots_now = describe_slots(store)
+        other_slot = wrong_card_slot
+        if other_slot is None:  # carte entraînée non identifiée : on propose quand même l'autre fente s'il y en a une
+            other_slot = next((i.slot for i in slots_now if i.slot != args.slot and i.reader), None)
+        other_name = next((i.reader for i in slots_now if i.slot == other_slot), None) or f"la fente {other_slot}"
+        action = ask_after_wrong_card(args.slot, other_slot, reader_name, other_name, moved=wrong_card_slot is not None)
+        if action == "other" and other_slot is not None:
+            print(f"\n  {DIM}Relance de l'assistant sur la fente {other_slot}…{RESET}")
+            return run_calibration_cli(argv_with_slot(base_argv, other_slot))
+        if action == "retry":
+            print(f"\n  {DIM}Relance de l'assistant sur la fente {args.slot}…{RESET}")
+            return run_calibration_cli(argv_with_slot(base_argv, args.slot))
+        print(f"\n  {YELLOW}Calibration abandonnée : rien n'est enregistré, la calibration existante est conservée.{RESET}")
+        return 1
+
     eff_margin_in = (safe_insert - insert_angle) if (safe_insert is not None and insert_angle is not None) else None
     eff_margin_out = (remove_angle - safe_remove) if (safe_remove is not None and remove_angle is not None) else None
 
@@ -823,6 +1019,15 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
         print()
         print_troubleshooting_tips()
 
+    try:
+        previous = store.load_all().get(f"slot_{args.slot}")
+    except (OSError, ValueError, KeyError):
+        previous = None
+    save, reason = calibration_save_decision(previous, verified)
+    if not save:
+        print(f"  {YELLOW}{reason}{RESET}")
+        print(f"  {DIM}Fichier inchangé : {store.path}{RESET}\n")
+        return 0
     store.save_slot(
         args.slot,
         SlotCalibration(
@@ -839,5 +1044,8 @@ def run_calibration_cli(argv: Optional[list[str]] = None) -> int:
             timings=timings,
         ),
     )
-    print(f"  {DIM}Enregistré dans {store.path}{RESET}\n")
+    print(f"  {DIM}Enregistré dans {store.path}{RESET}")
+    if store.backup_path.is_file():
+        print(f"  {DIM}Version précédente conservée dans {store.backup_path}{RESET}")
+    print()
     return 0

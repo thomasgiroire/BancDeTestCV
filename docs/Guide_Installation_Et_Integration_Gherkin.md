@@ -150,6 +150,11 @@ banc-cv calibrate --slot 1
 
 Remplacer `1` par `2` pour calibrer la seconde fente.
 
+**Garde-fous de l'assistant :**
+- Quand les deux fentes contiennent une carte, il demande d'abord sur laquelle la biellette sera fixée.
+- Avant le balayage, il **contrôle le couplage** : un retrait franc doit rendre la carte surveillée *non lisible*, puis l'insertion la rendre à nouveau *lisible*. Si elle reste lisible au retrait, la biellette n'entraîne pas cette carte (souvent celle de l'autre fente) : l'assistant s'arrête et demande s'il faut calibrer l'autre fente, réessayer ou quitter.
+- **Un essai qui échoue n'écrase jamais une calibration existante** (`calibration.json` reste inchangé), et la version précédente est copiée avant chaque écriture dans `calibration.json.bak` (`cp ~/.config/banc-cv/calibration.json.bak ~/.config/banc-cv/calibration.json` pour la restaurer).
+
 Le fichier `calibration.json` est enregistré automatiquement dans un dossier persistant propre au banc (conservé lors des mises à jour du binaire `banc-cv`) :
 - **macOS** : `~/.config/banc-cv/calibration.json`
 - **Windows** : `%APPDATA%\banc-cv\calibration.json`
