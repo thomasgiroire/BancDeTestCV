@@ -239,6 +239,11 @@ class CouplingWithMechanicalPlayTests(unittest.TestCase):
         p = patch.object(cr.time, "sleep")
         p.start()
         self.addCleanup(p.stop)
+        # `ensure_readable_start_angle` affiche des symboles (↪, ✔) : sans capture, un stdout en cp1252 (CI Windows,
+        # sortie redirigée) lève UnicodeEncodeError. On capture donc la sortie, comme les autres tests.
+        out = patch.object(sys, "stdout", io.StringIO())
+        out.start()
+        self.addCleanup(out.stop)
 
     def test_the_old_behaviour_was_a_false_failure(self) -> None:
         servo = FakeServo()
