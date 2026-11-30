@@ -6,6 +6,10 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+## [0.7.0] - 2026-11-30
+
+Nouveautés : repos mémorisé par le firmware (reflasher : `banc-cv flash-firmware`), nom de fente, avertissements d'angle.
+
 ### Ajouté
 - **Nom de la fente (ex : `CV`, `CPS`) donné à la fin de la calibration.** Une fois la calibration enregistrée, l'assistant demande « Nom de la carte de cette fente » (Entrée garde le nom actuel). `banc-cv calibrate --slot N --name CPS` le donne sans question ; hors terminal interactif, le nom actuel est conservé. Le nom est enregistré dans `calibration.json` (champ `name`, absent tant qu'aucun nom n'est donné : les fichiers existants restent valides) et affiché par `status` (`Calibration slot_1 (CV)`), `state`, la question « Quelle fente calibrer ? » et le JSON (`calibration.slot_N.name`, `angle_vs_calibration[].name`). 24 caractères au plus. Aucun nom n'est demandé quand la calibration n'est pas enregistrée.
 - **`banc-cv name --slot N <nom>`** nomme ou renomme une fente déjà calibrée, sans refaire la calibration ni toucher au servo, à l'UNO ou au lecteur ; `--clear` supprime le nom. Seul le champ `name` change (angles et date de calibration intacts), avec copie dans `calibration.json.bak`. Refus (code 3, avec la commande de calibration à lancer) si la fente n'a pas de calibration. `--json` : `action: "name"`, `name`, `previous_name`.
