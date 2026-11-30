@@ -5,7 +5,7 @@ from banc_test.config import CalibrationStore, SlotCalibration, resolve_calibrat
 from banc_test.hardware.reader import CardState, ReaderNotFoundError, SmartCardReader
 from banc_test.hardware.servo import REST_ANGLE, ServoDriver, ServoError, find_arduino_port
 
-__version__ = "0.6.2"
+__version__ = "0.6.3"
 
 __all__ = [
     "ActionResult",

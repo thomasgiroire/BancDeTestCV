@@ -6,6 +6,10 @@ Le texte de chaque section `## [X.Y.Z]` devient automatiquement le descriptif de
 
 ## [Non publié]
 
+## [0.6.3] - 2026-11-30
+
+Correction de la 0.6.2 : aucune nouvelle commande ni option.
+
 ### Corrigé
 - **Le contrôle du couplage de la 0.6.2 signalait à tort un échec** (« ne redevient pas LISIBLE à l'insertion ») alors que la biellette était sur la bonne carte. La carte a un jeu mécanique (sur un banc réel : lisible à partir de 101°, illisible sous 89°, et entre les deux elle garde son état) : après le retrait, revenir à l'angle de départ (97°) la laissait sortie. L'insertion du contrôle pousse maintenant doucement jusqu'au contact, comme l'assistant le fait déjà avant la phase 1, et la phase 1 repart de l'angle où le contact est retrouvé.
 - À la question « Que voulez-vous faire ? », le **numéro de fente** (1 ou 2) est accepté en plus de a / b / q (un utilisateur avait tapé « 1 »).
