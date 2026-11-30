@@ -50,5 +50,15 @@ class AngleReportTests(unittest.TestCase):
         self.assertIn("flash-firmware", firmware_rest_note(None))  # firmware ancien : pas de champ REST
 
 
+    def test_a_warning_that_contradicts_only_some_slots_is_conditional(self) -> None:
+        # Le servo ne pilote qu'une fente : l'angle 98° contredit REMOVED pour la fente dont l'insertion commence à 96°
+        # mais pas pour celle qui commence à 101°.
+        reports = angle_report("REMOVED", 98, {"slot_1": cal(insert=101), "slot_2": cal(insert=96)})
+        self.assertEqual([bool(r["warning"]) for r in reports], [False, True])
+        self.assertTrue(reports[1]["conditional"])
+        both = angle_report("REMOVED", 98, {"slot_1": cal(insert=97), "slot_2": cal(insert=96)})
+        self.assertFalse(any(r["conditional"] for r in both))  # toutes contredites : certain
+
+
 if __name__ == "__main__":
     unittest.main()

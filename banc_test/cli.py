@@ -869,7 +869,8 @@ def cmd_scenario(
 
 
 def _slot_label(report: dict[str, Any]) -> str:
-    return f"{report['slot']} ({report['name']})" if report.get("name") else str(report["slot"])
+    label = f"{report['slot']} ({report['name']})" if report.get("name") else str(report["slot"])
+    return f"{label}, si la biellette est sur cette fente" if report.get("conditional") else label
 
 
 def firmware_rest_note(rest: Any) -> str:
@@ -908,6 +909,11 @@ def angle_report(card: Any, angle: Any, slots: dict[str, Any]) -> list[dict[str,
             elif card == "REMOVED" and cal.insert_angle is not None and angle >= cal.insert_angle:
                 item["warning"] = f"angle {angle}° >= seuil d'insertion {cal.insert_angle}° : la carte est probablement insérée malgré l'état REMOVED"
         out.append(item)
+    # Le servo ne pilote qu'une fente, que l'UNO ne connaît pas : si l'angle ne contredit que certaines fentes,
+    # l'avertissement n'est qu'une hypothèse (vraie seulement si la biellette est sur cette fente).
+    warned = [r for r in out if r["warning"]]
+    for r in out:
+        r["conditional"] = bool(r["warning"]) and len(warned) < len(out)
     return out
 
 
