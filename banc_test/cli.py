@@ -1188,7 +1188,7 @@ _NO_NOTICE_SUBCOMMANDS = ("update", "uninstall", "session", "monitor")
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """Exécute la commande puis, au plus une fois par 24 h, signale une nouvelle version (voir `updater`)."""
+    """Exécute la commande puis, signale une nouvelle version tant qu'elle n'est pas installée (voir `updater`)."""
     _RUN_CONTEXT.clear()
     code = _main_impl(argv)
     ctx = dict(_RUN_CONTEXT)

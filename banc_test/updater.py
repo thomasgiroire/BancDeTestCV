@@ -47,6 +47,7 @@ MAX_RESPONSE_BYTES = 1024 * 1024  # 1 Mio : bien au-delà d'une réponse `releas
 EXPLICIT_TIMEOUT_S = 10.0
 PASSIVE_TIMEOUT_S = 2.0
 PASSIVE_INTERVAL_S = 24 * 3600
+PASSIVE_RETRY_AFTER_ERROR_S = 3600
 CACHE_FILENAME = "update_check.json"
 
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -360,11 +361,12 @@ def maybe_notify_update(
     fetch: Optional[Fetcher] = None,
     stream: Optional[TextIO] = None,
 ) -> bool:
-    """Affiche au plus une fois par 24 h une ligne discrète si une version plus récente existe.
+    """Affiche une ligne discrète tant qu'une version plus récente existe (à chaque commande interactive).
 
-    À appeler APRÈS la commande demandée. N'échoue jamais : toute erreur est avalée. Le résultat
-    (succès ou échec réseau) est horodaté dans `update_check.json` afin de ne pas réessayer à chaque
-    commande hors-ligne. Retourne True si une ligne a été affichée.
+    La version la plus récente connue est mémorisée dans `update_check.json` : le rappel s'affiche donc
+    à chaque commande, sans réseau. Le réseau n'est interrogé qu'au plus toutes les 24 h (1 h après un
+    échec, pour ne pas ralentir chaque commande hors-ligne). À appeler APRÈS la commande demandée.
+    N'échoue jamais : toute erreur est avalée. Retourne True si une ligne a été affichée.
     """
     try:
         tty = sys.stdout.isatty() if is_tty is None else is_tty
@@ -375,18 +377,31 @@ def maybe_notify_update(
         current_time = time.time() if now is None else now
         cache = _read_cache(cache_path)
         last = cache.get("last_check")
-        if isinstance(last, (int, float)) and 0 <= current_time - last < PASSIVE_INTERVAL_S:
-            return False
+        age = current_time - last if isinstance(last, (int, float)) else None
+        interval = PASSIVE_RETRY_AFTER_ERROR_S if cache.get("error") else PASSIVE_INTERVAL_S
+        stale = age is None or age < 0 or age >= interval
 
-        entry: dict[str, Any] = {"last_check": current_time}
+        known = cache.get("latest_version")
+        release_url = cache.get("release_url") if isinstance(cache.get("release_url"), str) else RELEASES_PAGE_URL
         status: Optional[UpdateStatus] = None
-        try:
-            status = check_latest_version(current_version=current_version, timeout=PASSIVE_TIMEOUT_S, fetch=fetch)
-            entry["latest_version"] = status.latest_version
-            entry["update_available"] = status.update_available
-        except Exception:
-            entry["error"] = True
-        _write_cache(cache_path, entry)
+        if stale:
+            entry: dict[str, Any] = {"last_check": current_time}
+            try:
+                status = check_latest_version(current_version=current_version, timeout=PASSIVE_TIMEOUT_S, fetch=fetch)
+                entry["latest_version"] = status.latest_version
+                entry["update_available"] = status.update_available
+                entry["release_url"] = status.release_url
+            except Exception:
+                entry["error"] = True
+                if isinstance(known, str):
+                    entry["latest_version"] = known  # un échec réseau n'efface pas la version déjà connue
+                    if isinstance(cache.get("release_url"), str):
+                        entry["release_url"] = cache["release_url"]
+            _write_cache(cache_path, entry)
+        if status is None and isinstance(known, str) and is_newer(known, current_version):
+            status = UpdateStatus(current_version, known, True, _safe_release_url(release_url))
+        elif status is None and stale:
+            return False
 
         if status is not None and status.update_available:
             print(format_notice(status), file=stream or sys.stderr)

@@ -287,14 +287,34 @@ class PassiveNoticeTests(unittest.TestCase):
         self.assertFalse((self.cfg / updater.CACHE_FILENAME).exists())
         self.assertEqual(self.stream.getvalue(), "")
 
-    def test_once_per_24h(self) -> None:
+    def test_notice_on_every_command_but_network_once_per_24h(self) -> None:
         f = fetcher(fake_release())
         self.assertTrue(self.notify(f, now=NOW))
-        self.assertFalse(self.notify(f, now=NOW + 3600))
-        self.assertFalse(self.notify(f, now=NOW + 24 * 3600 - 1))
+        self.assertTrue(self.notify(f, now=NOW + 3600))  # rappel depuis le cache, sans réseau
+        self.assertTrue(self.notify(f, now=NOW + 24 * 3600 - 1))
         self.assertEqual(len(f.calls), 1)  # type: ignore[attr-defined]
         self.assertTrue(self.notify(f, now=NOW + 24 * 3600 + 1))
         self.assertEqual(len(f.calls), 2)  # type: ignore[attr-defined]
+        self.assertEqual(self.stream.getvalue().count("Nouvelle version"), 4)
+
+    def test_cached_notice_includes_upgrade_command_and_stops_after_upgrade(self) -> None:
+        f = fetcher(fake_release("v0.4.0"))
+        self.notify(f, now=NOW)
+        self.stream.truncate(0)
+        self.stream.seek(0)
+        self.assertTrue(self.notify(f, now=NOW + 60))
+        self.assertIn("0.4.0", self.stream.getvalue())
+        # Une fois mis à jour (version locale = version connue), plus de rappel.
+        out = maybe_notify_update(
+            machine_mode=False, as_json=False, is_tty=True, env={}, config_dir=self.cfg,
+            now=NOW + 120, current_version="0.4.0", fetch=f, stream=io.StringIO(),
+        )
+        self.assertFalse(out)
+
+    def test_cached_notice_still_respects_disallowed_modes(self) -> None:
+        self.notify(fetcher(fake_release()), now=NOW)
+        for kwargs in (dict(machine=True), dict(as_json=True), dict(tty=False), dict(env={"BANC_CV_NO_UPDATE_CHECK": "1"})):
+            self.assertFalse(self.notify(failing_fetcher(), now=NOW + 60, **kwargs), kwargs)
 
     def test_failure_is_silent_and_timestamped(self) -> None:
         f = failing_fetcher()
@@ -303,9 +323,21 @@ class PassiveNoticeTests(unittest.TestCase):
         cache = json.loads((self.cfg / updater.CACHE_FILENAME).read_text())
         self.assertEqual(cache["last_check"], NOW)
         self.assertTrue(cache["error"])
-        # Pas de nouvelle tentative à la commande suivante, hors-ligne.
+        # Pas de nouvelle tentative à la commande suivante, hors-ligne ; une nouvelle tentative après 1 h.
         self.notify(f, now=NOW + 60)
         self.assertEqual(len(f.calls), 1)  # type: ignore[attr-defined]
+        self.notify(f, now=NOW + updater.PASSIVE_RETRY_AFTER_ERROR_S + 1)
+        self.assertEqual(len(f.calls), 2)  # type: ignore[attr-defined]
+
+    def test_failure_keeps_the_known_newer_version(self) -> None:
+        self.notify(fetcher(fake_release()), now=NOW)
+        self.stream.truncate(0)
+        self.stream.seek(0)
+        self.assertTrue(self.notify(failing_fetcher(), now=NOW + 24 * 3600 + 1))  # réseau KO : rappel conservé
+        self.assertIn("Nouvelle version", self.stream.getvalue())
+        cache = json.loads((self.cfg / updater.CACHE_FILENAME).read_text())
+        self.assertTrue(cache["error"])
+        self.assertEqual(cache["latest_version"], "0.4.0")
 
     def test_unexpected_exception_swallowed(self) -> None:
         def boom(url, timeout):
