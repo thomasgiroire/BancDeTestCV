@@ -164,8 +164,21 @@ class InstallMethodTests(unittest.TestCase):
         self.assertEqual(detect_install_method(frozen=True, prefix="/x"), "binary")
         self.assertEqual(detect_install_method(frozen=False, prefix="/Users/me/.local/pipx/venvs/banc-test-cv"), "pipx")
         self.assertEqual(detect_install_method(frozen=False, prefix="/Users/me/.local/share/pipx/venvs/banc-test-cv"), "pipx")
-        self.assertEqual(detect_install_method(frozen=False, prefix="/Users/me/proj/.venv"), "pip")
-        self.assertEqual(detect_install_method(frozen=False, prefix="/opt/homebrew/pipx-tools/lib"), "pip")  # « pipx » seul ne suffit pas
+        self.assertEqual(detect_install_method(frozen=False, prefix="/nonexistent/proj/.venv"), "pip")
+        self.assertEqual(detect_install_method(frozen=False, prefix="/nonexistent/pipx-tools/lib"), "pip")  # « pipx » seul ne suffit pas
+
+    def test_pipx_is_detected_from_its_metadata_file_whatever_the_location(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            venv = Path(tmp) / "custom-home" / "venvs" / "banc-test-cv"  # PIPX_HOME personnalisé : pas de « pipx » dans le chemin
+            venv.mkdir(parents=True)
+            self.assertEqual(detect_install_method(frozen=False, prefix=str(venv)), "pip")
+            (venv / "pipx_metadata.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(detect_install_method(frozen=False, prefix=str(venv)), "pipx")
+
+    def test_binary_wins_over_everything(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "pipx_metadata.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(detect_install_method(frozen=True, prefix=tmp), "binary")
 
     def test_upgrade_command_per_method(self) -> None:
         self.assertEqual(

@@ -96,7 +96,7 @@ pipx install --force https://github.com/thomasgiroire/BancDeTestCV/releases/down
 
 - **Mettre à jour** : `banc-cv update --check` indique la commande exacte à lancer (selon le mode d'installation : pipx, pip ou binaire) ; la calibration (`~/.config/banc-cv/`) est conservée.
 - **Désinstaller** : `pipx uninstall banc-test-cv` (puis, si besoin, supprimer `~/.config/banc-cv/`).
-- Le **firmware Arduino est embarqué dans le paquet** à partir de la version qui le précise dans le [changelog](CHANGELOG.md) : `banc-cv flash-firmware` fonctionne alors comme avec le binaire.
+- Le **firmware Arduino est embarqué dans le paquet** à partir de la **0.6.0** (avant, `banc-cv flash-firmware` échouait avec pip / pipx) : `flash-firmware` fonctionne alors comme avec le binaire.
 - Les deux modes ne se mélangent pas bien : si `banc-cv` est déjà installé en binaire, le retirer (`~/.local/bin/banc-cv`) avant d'installer avec pipx.
 
 ## Architecture modulaire (`banc_test`)

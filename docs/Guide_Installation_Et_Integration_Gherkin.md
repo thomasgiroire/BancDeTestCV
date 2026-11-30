@@ -167,7 +167,7 @@ pipx install --force "git+https://github.com/thomasgiroire/BancDeTestCV@vX.Y.Z" 
 pipx install --force https://github.com/thomasgiroire/BancDeTestCV/releases/download/vX.Y.Z/banc_test_cv-X.Y.Z-py3-none-any.whl
 ```
 
-La calibration est identique (`~/.config/banc-cv/calibration.json`) et la commande est la même (`banc-cv ...`). Désinstallation : `pipx uninstall banc-test-cv`. Le firmware Arduino est embarqué dans le paquet : `banc-cv flash-firmware` fonctionne comme avec le binaire (version précisée dans le changelog). Ne pas installer les deux modes sur le même poste (le binaire dans `~/.local/bin/banc-cv` masquerait l'autre).
+La calibration est identique (`~/.config/banc-cv/calibration.json`) et la commande est la même (`banc-cv ...`). Désinstallation : `pipx uninstall banc-test-cv`. Le firmware Arduino est embarqué dans le paquet : `banc-cv flash-firmware` fonctionne comme avec le binaire (à partir de la 0.6.0 ; avant, il échouait avec pip / pipx). Ne pas installer les deux modes sur le même poste (le binaire dans `~/.local/bin/banc-cv` masquerait l'autre).
 
 ### 3.4 Mettre à jour `banc-cv`
 

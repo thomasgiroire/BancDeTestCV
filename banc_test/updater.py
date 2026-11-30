@@ -193,8 +193,10 @@ def detect_install_method(
     """Comment `banc-cv` est installé : `binary` (binaire autonome), `pipx` ou `pip` (venv, sources, pip)."""
     if frozen if frozen is not None else bool(getattr(sys, "frozen", False)):
         return "binary"
-    parts = Path(prefix if prefix is not None else sys.prefix).parts
-    if "pipx" in parts and "venvs" in parts:
+    root = Path(prefix if prefix is not None else sys.prefix)
+    # Signe fiable : chaque environnement géré par pipx contient `pipx_metadata.json` à sa racine, quel que
+    # soit PIPX_HOME. Repli sur le chemin (`.../pipx/venvs/...`) si le fichier n'est pas lisible.
+    if (root / "pipx_metadata.json").is_file() or ("pipx" in root.parts and "venvs" in root.parts):
         return "pipx"
     return "pip"
 
